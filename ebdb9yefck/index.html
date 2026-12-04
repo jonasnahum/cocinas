@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Tu cocina en 3D · El Cocinator</title>
+<!-- (0.30.888) Visor 3D para el cliente: lo sube Muebles › Visor 3D (visor.rb) junto con modelo.json -->
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#f3eee8;font-family:"Segoe UI",Roboto,Arial,sans-serif;color:#1f2328}
+  #c{position:fixed;inset:0;width:100%;height:100%;touch-action:none;display:block}
+  #barra{position:fixed;left:0;right:0;top:0;display:flex;align-items:center;gap:8px;padding:10px 12px;background:rgba(255,255,255,.92);box-shadow:0 1px 6px rgba(0,0,0,.12);z-index:5}
+  #barra h1{font-size:16px;margin:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #barra h1 small{display:block;font-size:11px;color:#b5651d;font-weight:700;letter-spacing:.5px}
+  #botones{position:fixed;left:0;right:0;bottom:0;display:flex;gap:8px;padding:10px;justify-content:center;flex-wrap:wrap;z-index:5;
+    background:linear-gradient(transparent,rgba(243,238,232,.95) 35%)}
+  .b{border:0;border-radius:22px;padding:11px 15px;font-size:15px;font-weight:700;background:#fff;color:#1f2328;box-shadow:0 1px 5px rgba(0,0,0,.18);cursor:pointer}
+  .b.on{background:#b5651d;color:#fff}
+  .wa{background:#25d366;color:#fff;text-decoration:none;display:inline-flex;align-items:center;gap:6px}
+  #ayuda{position:fixed;left:50%;top:64px;transform:translateX(-50%);background:rgba(31,35,40,.85);color:#fff;font-size:13px;padding:8px 14px;border-radius:16px;z-index:6;max-width:90%;text-align:center;transition:opacity .6s}
+  #tarjeta{position:fixed;left:12px;right:12px;bottom:78px;margin:auto;max-width:420px;background:#fff;border-radius:14px;box-shadow:0 3px 14px rgba(0,0,0,.25);padding:12px 14px;z-index:6;display:none}
+  #tarjeta b.l{color:#b5651d;font-size:24px;margin-right:6px}
+  #tarjeta .x{float:right;border:0;background:none;font-size:20px;color:#888}
+  #tarjeta .med{font-size:17px;font-weight:700;margin-top:4px}
+  #tarjeta .nota{font-size:12px;color:#777;margin-top:4px}
+  .et{position:fixed;transform:translate(-50%,-100%);background:rgba(255,255,255,.95);border:2px solid #b5651d;border-radius:10px;padding:3px 7px;font-size:12px;font-weight:700;white-space:nowrap;pointer-events:none;z-index:4}
+  .et.mu{border-color:#1e64b4;color:#1e64b4}
+  .et.md{border-color:#c62828;color:#c62828;transform:translate(-50%,-50%)}
+  #carga{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:#f3eee8;z-index:10;font-size:16px}
+  #carga .r{width:46px;height:46px;border:5px solid #e3d6c6;border-top-color:#b5651d;border-radius:50%;animation:g 1s linear infinite}
+  @keyframes g{to{transform:rotate(360deg)}}
+</style>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+               "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/" } }
+</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="barra"><h1><small>EL COCINATOR · TU COCINA EN 3D</small><span id="titulo">Tu cocina</span></h1></div>
+<div id="ayuda">Gira con un dedo · acerca con dos · toca una puerta o un cajón para abrirlo</div>
+<div id="tarjeta"><button class="x" onclick="cerrarTarjeta()">✕</button><div id="tTxt"></div></div>
+<div id="botones">
+  <button class="b" id="bAbrir">Abrir todo</button>
+  <button class="b" id="bMed">Medidas</button>
+  <button class="b" id="bMedir">Medir</button>
+  <button class="b" id="bVista">Inicio</button>
+  <a class="b wa" id="bWa" href="#" target="_blank" rel="noopener">💬 Volver a WhatsApp</a>
+</div>
+<div id="carga"><div class="r"></div><div id="cargaTxt">Cargando tu cocina…</div></div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const $ = id => document.getElementById(id);
+const PULG = 0.0254;   // el modelo viene en pulgadas (SketchUp); el visor trabaja en metros
+let D, US = false;
+
+// ---------- medidas ----------
+function frac(v){ const s = v < 0 ? '-' : ''; v = Math.abs(v); let e = Math.floor(v), n = Math.round((v - e) * 16); if (n === 16) { e++; n = 0; }
+  if (!n) return s + e + '"'; let d = 16; while (n % 2 === 0) { n /= 2; d /= 2; } return s + (e ? e + ' ' : '') + n + '/' + d + '"'; }
+const fmtCm = cm => US ? frac(cm / 2.54) : (Math.round(cm * 10) / 10).toString().replace(/\.0$/, '') + ' cm';
+const fmtNum = cm => US ? frac(cm / 2.54) : (Math.round(cm * 10) / 10).toString().replace(/\.0$/, '');
+
+// ---------- escena ----------
+const canvas = $('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0xf3eee8);
+const camera = new THREE.PerspectiveCamera(50, 1, 0.05, 500);
+const controls = new OrbitControls(camera, canvas); controls.enableDamping = true; controls.dampingFactor = 0.12;
+scene.add(new THREE.HemisphereLight(0xffffff, 0xb8a990, 1.6));
+const sol = new THREE.DirectionalLight(0xffffff, 1.4); sol.position.set(3, 8, 5); scene.add(sol);
+const sol2 = new THREE.DirectionalLight(0xffffff, 0.5); sol2.position.set(-5, 4, -3); scene.add(sol2);
+// SketchUp tiene z hacia arriba y pulgadas: todo va dentro de «raiz» girado y en metros
+const raiz = new THREE.Group(); raiz.rotation.x = -Math.PI / 2; raiz.scale.setScalar(PULG); scene.add(raiz);
+
+function tamano(){ const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+addEventListener('resize', tamano); tamano();
+
+const b64 = (s, T) => { if (!s) return null; const bin = atob(s), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return new T(u.buffer); };
+
+function materiales(){
+  const tl = new THREE.TextureLoader();
+  return D.mats.map(m => {
+    const p = { color: new THREE.Color(`rgb(${m.c[0]},${m.c[1]},${m.c[2]})`), side: THREE.DoubleSide };
+    if (m.a < 0.02) return new THREE.MeshBasicMaterial({ visible: false });   // (0.30.890) opacidad 0: en SketchUp no se ve
+    if (m.a < 0.999) { p.transparent = true; p.opacity = m.a; p.depthWrite = false; }
+    if (m.t) { const t = tl.load(m.t); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; p.map = t; p.color = new THREE.Color(0xffffff); }
+    // (0.30.890) imagen con transparencia: se respeta. Si es una luz (LED, resplandor), brilla sin sombra, como en SketchUp
+    if (m.al) { p.transparent = true; p.depthWrite = false; p.alphaTest = 0.01; }
+    if (m.al && /luz|led|glow|light|resplandor/i.test(m.n || '')) { p.blending = THREE.AdditiveBlending; return new THREE.MeshBasicMaterial(p); }
+    return new THREE.MeshLambertMaterial(p);
+  });
+}
+
+// ---------- armar: lo fijo se junta por material (rápido en el celular); lo que se mueve va por pieza ----------
+const lineaMat = new THREE.LineBasicMaterial({ color: 0x3a3a3a, transparent: true, opacity: 0.55 });
+let mats, geos = [], pickMu = [];   // pickMu: por malla junta, [triángulo inicial, mueble]
+const movs = {};   // key -> { f, meta, piezas: [{obj, kf, rel}] }
+const kfDec = [];
+function geoDe(k){
+  if (geos[k]) return geos[k];
+  const g = D.geos[k], p = b64(g.p, Float32Array), u = b64(g.u, Float32Array), i = b64(g.i, Uint32Array);
+  const r = { p, u, i, grupos: g.g, e: b64(g.e, Float32Array) };
+  geos[k] = r; return r;
+}
+function armar(){
+  mats = materiales();
+  // 1. fijo
+  const porMat = mats.map(() => ({ p: [], u: [], i: [], mu: [], n: 0 }));
+  const lin = []; const m4 = new THREE.Matrix4(), v = new THREE.Vector3();
+  D.nodos.forEach(nd => {
+    const g = geoDe(nd.g); m4.fromArray(nd.m);
+    g.grupos.forEach(([mi, ini, cant]) => {
+      const B = porMat[mi], mapa = new Map();
+      for (let t = ini; t < ini + cant; t++) {
+        const vi = g.i[t]; let nv = mapa.get(vi);
+        if (nv === undefined) { v.set(g.p[vi * 3], g.p[vi * 3 + 1], g.p[vi * 3 + 2]).applyMatrix4(m4); nv = B.n++; B.p.push(v.x, v.y, v.z); B.u.push(g.u ? g.u[vi * 2] : 0, g.u ? g.u[vi * 2 + 1] : 0); mapa.set(vi, nv); }
+        B.i.push(nv);
+      }
+      B.mu.push([(B.i.length / 3) - cant / 3, nd.mu]);
+    });
+    if (g.e) for (let k = 0; k < g.e.length; k += 3) { v.set(g.e[k], g.e[k + 1], g.e[k + 2]).applyMatrix4(m4); lin.push(v.x, v.y, v.z); }
+  });
+  porMat.forEach((B, mi) => {
+    if (!B.n) return;
+    const bg = new THREE.BufferGeometry();
+    bg.setAttribute('position', new THREE.Float32BufferAttribute(B.p, 3));
+    bg.setAttribute('uv', new THREE.Float32BufferAttribute(B.u, 2));
+    bg.setIndex(B.n > 65535 ? new THREE.Uint32BufferAttribute(B.i, 1) : new THREE.Uint16BufferAttribute(B.i, 1));
+    bg.computeVertexNormals();
+    const me = new THREE.Mesh(bg, mats[mi]); me.userData.mu = B.mu; raiz.add(me);
+  });
+  if (lin.length) { const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(lin, 3)); raiz.add(new THREE.LineSegments(lg, lineaMat)); }
+  // 2. lo que se mueve: una malla por pieza y material
+  D.kfs.forEach((kf, n) => {
+    const w = new THREE.Matrix4().fromArray(kf.w);
+    kfDec[n] = { w, k: kf.k.map(a => { const m = new THREE.Matrix4().fromArray(a), p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3(); m.decompose(p, q, s); return { p, q, s }; }) };
+  });
+  D.movil.forEach(nd => {
+    const g = geoDe(nd.g), grupo = new THREE.Group(); grupo.matrixAutoUpdate = false;
+    const bg = new THREE.BufferGeometry();
+    bg.setAttribute('position', new THREE.Float32BufferAttribute(g.p, 3));
+    if (g.u) bg.setAttribute("uv", new THREE.BufferAttribute(g.u, 2));
+    bg.setIndex(new THREE.BufferAttribute(g.i, 1)); bg.computeVertexNormals();
+    g.grupos.forEach(([mi, ini, cant]) => bg.addGroup(ini, cant, mi));
+    const me = new THREE.Mesh(bg, mats); me.userData.key = nd.key; me.userData.mu = nd.mu; grupo.add(me);
+    if (g.e) { const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.BufferAttribute(g.e, 3)); grupo.add(new THREE.LineSegments(lg, lineaMat)); }
+    raiz.add(grupo);
+    const M = movs[nd.key] || (movs[nd.key] = { f: 0, meta: 0, piezas: [] });
+    M.piezas.push({ obj: grupo, kf: nd.kf, rel: new THREE.Matrix4().fromArray(nd.rel) });
+  });
+  Object.values(movs).forEach(M => colocar(M));
+}
+const _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _k = new THREE.Matrix4();
+function colocar(M){
+  M.piezas.forEach(pz => {
+    const K = kfDec[pz.kf], n = K.k.length - 1, x = Math.min(Math.max(M.f, 0), 1) * n, a = Math.min(Math.floor(x), n - 1), t = x - a;
+    _p.lerpVectors(K.k[a].p, K.k[a + 1].p, t); _q.slerpQuaternions(K.k[a].q, K.k[a + 1].q, t); _s.lerpVectors(K.k[a].s, K.k[a + 1].s, t);
+    _k.compose(_p, _q, _s);
+    pz.obj.matrix.copy(K.w).multiply(_k).multiply(pz.rel); pz.obj.matrixWorldNeedsUpdate = true;
+  });
+}
+function alternar(key, abrir){
+  const M = movs[key]; if (!M) return;
+  const ab = abrir === undefined ? M.meta < 0.5 : abrir;
+  M.meta = ab ? 1 : 0;
+  const pa = D.movs[key] && D.movs[key].padre;
+  if (ab && pa && movs[pa]) movs[pa].meta = 1;   // cajón interior: abre también su cajón
+  if (!ab) Object.keys(D.movs).forEach(k => { if (D.movs[k].padre === key && movs[k]) movs[k].meta = 0; });
+}
+
+// ---------- cámara ----------
+let inicio;
+function encuadrar(){
+  const bb = new THREE.Box3().setFromObject(raiz), c = bb.getCenter(new THREE.Vector3()), sz = bb.getSize(new THREE.Vector3());
+  const r = Math.max(sz.x, sz.z, sz.y * 1.4) * 0.85 + 0.5;
+  inicio = { t: c.clone(), p: new THREE.Vector3(c.x + r * 0.55, c.y + r * 0.6, c.z + r * 0.9) };
+  irInicio();
+}
+function irInicio(){ camera.position.copy(inicio.p); controls.target.copy(inicio.t); controls.update(); }
+
+// ---------- etiquetas ----------
+const etiquetas = [];
+function etiqueta(pos, html, cls){ const el = document.createElement('div'); el.className = 'et ' + (cls || ''); el.innerHTML = html; el.style.display = 'none'; document.body.appendChild(el); const e = { el, pos, on: false }; etiquetas.push(e); return e; }
+const aMundo = a => new THREE.Vector3(a[0], a[1], a[2]).multiplyScalar(PULG).applyAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
+let medOn = false;
+function etiquetasMedidas(){
+  (D.muros || []).forEach(w => { const p = aMundo(w.c); p.y += 0.12; etiqueta(p, 'Muro · largo ' + fmtCm(w.L) + ' · alto ' + fmtCm(w.al)).grupo = 'med'; });
+  (D.muebles || []).forEach(m => { const p = aMundo(m.c); p.y += 0.04; etiqueta(p, (m.l ? m.l + ' · ' : '') + fmtNum(m.an) + ' × ' + fmtNum(m.al) + ' × ' + fmtNum(m.fo) + (US ? '' : ' cm'), 'mu').grupo = 'med'; });
+}
+const _v = new THREE.Vector3();
+function moverEtiquetas(){
+  const w = innerWidth, h = innerHeight;
+  etiquetas.forEach(e => {
+    const ver = e.grupo === 'med' ? medOn : e.on;
+    if (!ver) { e.el.style.display = 'none'; return; }
+    _v.copy(e.pos).project(camera);
+    if (_v.z > 1) { e.el.style.display = 'none'; return; }
+    e.el.style.display = ''; e.el.style.left = ((_v.x + 1) / 2 * w) + 'px'; e.el.style.top = ((1 - _v.y) / 2 * h) + 'px';
+  });
+}
+
+// ---------- tocar ----------
+const ray = new THREE.Raycaster(), ptr = new THREE.Vector2();
+let down = null, modoMedir = false, medA = null, medLinea = null, medEt = null;
+canvas.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY, t: performance.now() }; });
+canvas.addEventListener('pointerup', e => {
+  if (!down) return; const dx = e.clientX - down.x, dy = e.clientY - down.y; const corto = Math.hypot(dx, dy) < 8 && performance.now() - down.t < 600; down = null;
+  if (!corto) return;
+  ptr.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  ray.setFromCamera(ptr, camera);
+  const hit = ray.intersectObjects(raiz.children, true).find(h => h.object.isMesh);
+  if (modoMedir) return medir(hit);
+  if (!hit) return cerrarTarjeta();
+  const ud = hit.object.userData;
+  if (ud.key) { alternar(ud.key); return; }
+  let mu = -1;
+  if (Array.isArray(ud.mu)) { const t = hit.faceIndex; for (const [ini, m] of ud.mu) { if (ini <= t) mu = m; else break; } }
+  if (mu >= 0) tarjeta(D.muebles[mu]); else cerrarTarjeta();
+});
+function tarjeta(m){
+  $('tTxt').innerHTML = '<b class="l">' + (m.l || '') + '</b><b>' + (m.n || 'Mueble') + '</b>' +
+    '<div class="med">' + fmtCm(m.an) + ' de ancho · ' + fmtCm(m.al) + ' de alto · ' + fmtCm(m.fo) + ' de fondo</div>' +
+    '<div class="nota">Medidas por fuera del mueble. La letra es la misma de tus láminas.</div>';
+  $('tarjeta').style.display = 'block';
+}
+window.cerrarTarjeta = () => { $('tarjeta').style.display = 'none'; };
+function medir(hit){
+  if (!hit) return;
+  const p = hit.point.clone();
+  if (!medA || medLinea) {
+    if (medLinea) { scene.remove(medLinea); medLinea = null; }
+    if (medEt) { medEt.on = false; }
+    medA = p; ayuda('Ahora toca el segundo punto'); return;
+  }
+  const g = new THREE.BufferGeometry().setFromPoints([medA, p]);
+  medLinea = new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0xc62828, depthTest: false })); medLinea.renderOrder = 9; scene.add(medLinea);
+  const cm = medA.distanceTo(p) * 100;
+  if (!medEt) medEt = etiqueta(new THREE.Vector3(), '', 'md');
+  medEt.pos.copy(medA).add(p).multiplyScalar(0.5); medEt.el.innerHTML = fmtCm(cm); medEt.on = true;
+  ayuda('Toca otro punto para medir de nuevo');
+}
+let tAyuda;
+function ayuda(t){ const a = $('ayuda'); a.textContent = t; a.style.opacity = 1; clearTimeout(tAyuda); tAyuda = setTimeout(() => a.style.opacity = 0, 4000); }
+
+// ---------- botones ----------
+let todoAbierto = false;
+$('bAbrir').onclick = () => { todoAbierto = !todoAbierto; Object.keys(movs).forEach(k => alternar(k, todoAbierto)); $('bAbrir').textContent = todoAbierto ? 'Cerrar todo' : 'Abrir todo'; $('bAbrir').classList.toggle('on', todoAbierto); };
+$('bMed').onclick = () => { medOn = !medOn; $('bMed').classList.toggle('on', medOn); if (medOn) ayuda('Medidas de los muros y de cada mueble (ancho × alto × fondo)'); };
+$('bMedir').onclick = () => { modoMedir = !modoMedir; $('bMedir').classList.toggle('on', modoMedir); medA = null;
+  if (medLinea) { scene.remove(medLinea); medLinea = null; } if (medEt) medEt.on = false;
+  ayuda(modoMedir ? 'Toca dos puntos para medir entre ellos' : 'Listo: toca puertas y cajones para abrirlos'); };
+$('bVista').onclick = irInicio;
+
+// ---------- ciclo ----------
+let ant = performance.now();
+function ciclo(t){
+  const dt = Math.min((t - ant) / 1000, 0.1); ant = t;
+  Object.values(movs).forEach(M => { if (M.f !== M.meta) { const s = Math.sign(M.meta - M.f); M.f = s > 0 ? Math.min(M.meta, M.f + dt / 0.7) : Math.max(M.meta, M.f - dt / 0.7); colocar(M); } });
+  controls.update(); renderer.render(scene, camera); moverEtiquetas();
+  requestAnimationFrame(ciclo);
+}
+
+// ---------- cargar ----------
+fetch('modelo.json').then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(d => {
+  D = d; US = !!d.us;
+  $('titulo').textContent = d.titulo || 'Tu cocina'; document.title = (d.titulo ? d.titulo + ' · ' : '') + 'Tu cocina en 3D';
+  if (d.wa) $('bWa').href = 'https://wa.me/' + d.wa; else $('bWa').style.display = 'none';
+  armar(); encuadrar(); etiquetasMedidas();
+  if (!Object.keys(movs).length) $('bAbrir').style.display = 'none';
+  $('carga').style.display = 'none'; ayuda('Gira con un dedo · acerca con dos · toca una puerta o un cajón para abrirlo');
+  requestAnimationFrame(ciclo);
+}).catch(e => { $('cargaTxt').textContent = 'No se pudo cargar tu cocina (' + e.message + '). Revisa tu internet y vuelve a abrir el link.'; document.querySelector('#carga .r').style.display = 'none'; });
+</script>
+</body>
+</html>
