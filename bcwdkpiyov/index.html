@@ -32,7 +32,6 @@
   #cAbajo .pista{font-size:13px;color:#555}
   #cNota{width:100%;box-sizing:border-box;margin-top:8px;font-size:15px;padding:8px;border:1px solid #ccc;border-radius:8px;font-family:inherit}
   .wa{background:#25d366;color:#fff;text-decoration:none;display:inline-flex;align-items:center;gap:6px}
-  .wa.hecho{opacity:.55}
   .b:disabled{opacity:.45}
   #ayuda{position:fixed;left:50%;top:64px;transform:translateX(-50%);background:rgba(31,35,40,.85);color:#fff;font-size:13px;padding:8px 14px;border-radius:16px;z-index:6;max-width:90%;text-align:center;transition:opacity .6s}
   #tarjeta{position:fixed;left:12px;right:12px;bottom:78px;margin:auto;max-width:420px;background:#fff;border-radius:14px;box-shadow:0 3px 14px rgba(0,0,0,.25);padding:12px 14px;z-index:6;display:none}
@@ -74,9 +73,9 @@
 <!-- (0.30.894) pedir cambios: barra mientras se escoge la vista, y el editor para dibujar y escribir sobre ella -->
 <div id="cBarra"><div id="cNormal"><div id="cTxt">Muévete hasta lo que quieres cambiar y pica <b>Marcar esta vista</b>.</div>
   <div class="fila"><button class="b ok" id="cMarcar">📷 Marcar esta vista</button><button class="b" id="cEnviar">Enviar</button><button class="b" id="cSalir">Cancelar</button></div></div>
-  <!-- (0.30.897) enviar en dos pasos, al mismo WhatsApp de la autorización -->
+  <!-- (0.30.899) enviar: un solo botón que comparte la lista y las imágenes juntas -->
   <div id="cPasos" style="display:none"><div id="cPasosTxt"></div>
-  <div class="fila"><a class="b wa" id="cPaso1" href="#" target="_blank" rel="noopener">💬 1. Mandar la lista</a><button class="b" id="cPaso2" disabled>📷 2. Mandar las imágenes</button><button class="b chico" id="cAtras">↩ Atrás</button></div></div></div>
+  <div class="fila"><button class="b wa" id="cCompartir">📤 Compartir por WhatsApp</button><button class="b chico" id="cAtras">↩ Atrás</button></div></div></div>
 <div id="cEditor">
   <div id="cLienzoCaja"><canvas id="cLienzo"></canvas></div>
   <div id="cAbajo">
@@ -85,7 +84,9 @@
     <div class="fila"><button class="b ok" id="cGuardar">Guardar esta vista</button><button class="b" id="cDescartar">Descartar</button></div>
   </div>
 </div>
-<div id="carga"><div class="r"></div><div id="cargaTxt">Cargando tu cocina…</div></div>
+<div id="carga"><div class="r"></div><div id="cargaTxt">Cargando tu cocina…</div>
+  <!-- (0.30.898) que el cliente no lo cierre antes de tiempo -->
+  <div id="cargaEspera" style="font-size:13px;color:#777;max-width:280px;text-align:center">Espera, por favor: puede tardar hasta un minuto según tu internet.</div></div>
 <script type="module">
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -401,30 +402,29 @@ $('cGuardar').onclick = () => {
   if (!nota && !trazos.length) { alert('Dibuja o escribe qué quieres cambiar.'); return; }
   conNota(nota, vistas.length + 1).toBlob(b => { vistas.push({ blob: b, nota }); $('cEditor').style.display = 'none'; contarVistas(); }, 'image/jpeg', 0.85);
 };
-// (0.30.897) los cambios van al mismo WhatsApp que la autorización. Una página no puede mandar imágenes a un número:
-// 1) la lista va directo a ese número (wa.me); 2) las imágenes se comparten y su conversación sale hasta arriba
+// (0.30.899) un solo botón: se comparten juntas la lista y las imágenes con lo que dibujó el cliente. El cliente
+// escoge WhatsApp y la conversación (una página no puede mandar imágenes directo a un número). Sin compartir
+// archivos (computadora): se guardan las imágenes y se abre WhatsApp en el número del proyecto con la lista
+const txtCambios = () => 'Pido cambios en el avance ' + nomAvance() + ':\n' + vistas.map((v, i) => (i + 1) + '. ' + (v.nota || '(lo marqué en la imagen ' + (i + 1) + ')')).join('\n') +
+              '\n' + location.href.split('?')[0];
 function pasoEnvio(n){
   $('cNormal').style.display = n ? 'none' : ''; $('cPasos').style.display = n ? '' : 'none';
-  if (!n) return;
-  const txt = 'Pido cambios en el avance ' + nomAvance() + ':\n' + vistas.map((v, i) => (i + 1) + '. ' + (v.nota || '(lo marqué en la imagen ' + (i + 1) + ')')).join('\n') +
-              '\n' + location.href.split('?')[0];
-  $('cPaso1').href = linkWa(txt);
-  $('cPaso1').classList.toggle('hecho', n > 1); $('cPaso2').disabled = n < 2; $('cPaso2').classList.toggle('ok', n === 2);
-  $('cPasosTxt').innerHTML = n === 1 ? 'Paso 1: manda la lista de cambios al WhatsApp de tu proyecto.'
-    : 'Paso 2: manda las imágenes. Escoge <b>WhatsApp</b> y la misma conversación (sale hasta arriba).';
+  if (n) $('cPasosTxt').innerHTML = 'Se abre el menú para compartir: escoge <b>WhatsApp</b> y la <b>conversación donde te mandamos este link</b>. Ahí van ' +
+    (vistas.length > 1 ? 'tus ' + vistas.length + ' imágenes' : 'tu imagen') + ' con lo que escribiste.';
 }
 $('cEnviar').onclick = () => pasoEnvio(1);
-$('cPaso1').onclick = () => setTimeout(() => pasoEnvio(2), 300);
-$('cPaso2').onclick = async () => {
+$('cCompartir').onclick = async () => {
+  const txt = txtCambios();
   const files = vistas.map((v, i) => new File([v.blob], 'cambio ' + (i + 1) + '.jpg', { type: 'image/jpeg' }));
-  if (navigator.canShare && navigator.canShare({ files })) {
-    try { await navigator.share({ files }); } catch (e) { if (e.name === 'AbortError') return; }
-  } else {
-    // computadora: las imágenes se guardan para adjuntarlas en la conversación
-    files.forEach(f => { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); });
-    alert('Se guardaron ' + files.length + ' imagen' + (files.length > 1 ? 'es' : '') + ' en tu dispositivo: adjúntalas en la conversación de WhatsApp.');
+  if (navigator.canShare && navigator.canShare({ files, text: txt })) {
+    try { await navigator.share({ files, text: txt }); } catch (e) { if (e.name === 'AbortError') return; }
+    vistas.length = 0; modoCambios(false); ayuda('Listo: tus cambios van en WhatsApp');
+    return;
   }
-  vistas.length = 0; modoCambios(false); ayuda('Listo: tus cambios van en WhatsApp');
+  files.forEach(f => { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); });
+  alert('Se guardaron ' + files.length + ' imagen' + (files.length > 1 ? 'es' : '') + ' en tu dispositivo. Ahora se abre WhatsApp con la lista: adjunta ahí las imágenes.');
+  vistas.length = 0; modoCambios(false);
+  location.href = linkWa(txt);
 };
 $('cAtras').onclick = () => pasoEnvio(0);
 
@@ -454,7 +454,7 @@ Promise.all([pedirA('modelo.json', 'json'), pedirA('modelo.bin', 'arrayBuffer')]
   if (!frentes.length) $('bDentro').style.display = 'none';
   $('carga').style.display = 'none'; ayuda('Gira con un dedo · acerca con dos · toca una puerta o un cajón para abrirlo y ver los datos de su mueble');
   requestAnimationFrame(ciclo);
-}).catch(e => { $('cargaTxt').textContent = 'No se pudo cargar tu cocina (' + e.message + '). Revisa tu internet y vuelve a abrir el link.'; document.querySelector('#carga .r').style.display = 'none'; });
+}).catch(e => { $('cargaTxt').textContent = 'No se pudo cargar tu cocina (' + e.message + '). Revisa tu internet y vuelve a abrir el link.'; document.querySelector('#carga .r').style.display = 'none'; $('cargaEspera').style.display = 'none'; });
 </script>
 </body>
 </html>
