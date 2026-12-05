@@ -22,6 +22,13 @@
   .b.ok{background:#2e7d4f;color:#fff}
   .b.chico{padding:7px 11px;font-size:13px}
   .salto{flex-basis:100%;height:0}
+  /* (0.30.904) modos del toque */
+  .modos{display:flex;background:#fff;border-radius:22px;box-shadow:0 1px 5px rgba(0,0,0,.18);overflow:hidden;width:100%;max-width:440px}
+  .modos span{flex:1 1 auto;text-align:center;padding:10px 3px;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap;user-select:none;letter-spacing:-.2px}
+  .modos span.on{background:#b5651d;color:#fff}
+  #tarjeta .gran{display:flex;gap:10px;margin-top:8px}
+  #tarjeta .gran div{flex:1;background:#f6efe7;border-radius:10px;padding:6px;text-align:center;font-size:12px;color:#777}
+  #tarjeta .gran b{display:block;font-size:19px;color:#1f2328}
   /* (0.30.894) pedir cambios */
   #cBarra{position:fixed;left:0;right:0;bottom:0;z-index:7;background:rgba(255,255,255,.97);box-shadow:0 -2px 10px rgba(0,0,0,.15);padding:10px 12px;display:none;text-align:center;font-size:14px}
   #cBarra .fila,#cAbajo .fila{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:8px;align-items:center}
@@ -58,16 +65,18 @@
 <body>
 <canvas id="c"></canvas>
 <div id="barra"><h1><small>EL COCINATOR · TU COCINA EN 3D</small><span id="titulo">Tu cocina</span><span id="avance"></span></h1></div>
-<div id="ayuda">Gira con un dedo · acerca con dos · toca una puerta o un cajón para abrirlo · toca el costado de un mueble para ver sus datos</div>
+<div id="ayuda">Gira con un dedo · acerca con dos · abajo escoge qué hace un toque: Abrir, Información, Medidas o Medir</div>
 <div id="tarjeta"><button class="x" onclick="cerrarTarjeta()">✕</button><div id="tTxt"></div></div>
 <div id="botones">
-  <button class="b" id="bDentro">Ver por dentro</button>
-  <button class="b" id="bMed">Medidas</button>
-  <button class="b" id="bMedir">Medir</button>
-  <button class="b" id="bVista">Inicio</button>
+  <!-- (0.30.904) qué hace un toque: abrir puertas, ver la información del mueble, sus medidas o medir entre dos puntos -->
+  <div class="modos" id="modos"><span data-m="abrir" class="on">🚪 Abrir</span><span data-m="info">ℹ️ Información</span><span data-m="medidas">📏 Medidas</span><span data-m="medir">📐 Medir</span></div>
+  <span class="salto"></span>
+  <!-- (0.30.905) sin «Ver por dentro» ni «Pedir cambios» (Jonas): con «Abrir» se ve por dentro, y los cambios el cliente los manda con capturas -->
+  <button class="b chico" id="bDentro" hidden>Ver por dentro</button>
+  <button class="b chico" id="bVista">Inicio</button>
   <span class="salto"></span>
   <button class="b ok" id="bAutorizar">✅ Autorizar</button>
-  <button class="b" id="bCambios">✏️ Pedir cambios</button>
+  <button class="b" id="bCambios" hidden>✏️ Pedir cambios</button>
   <a class="b wa" id="bWa" href="#" target="_blank" rel="noopener">💬 Volver a WhatsApp</a>
 </div>
 <!-- (0.30.894) pedir cambios: barra mientras se escoge la vista, y el editor para dibujar y escribir sobre ella -->
@@ -131,6 +140,9 @@ function materiales(){
   const tl = new THREE.TextureLoader();
   return D.mats.map(m => {
     const p = { color: new THREE.Color(`rgb(${m.c[0]},${m.c[1]},${m.c[2]})`), side: THREE.DoubleSide };
+    // (0.30.903) vidrio casi transparente (EC Cristal 0.01): no se pinta, pero sí se toca (antes el toque lo atravesaba,
+    // llegaba a la repisa de adentro y salía la tarjeta en vez de abrir la puerta de vidrio)
+    if (m.a < 0.02 && /crist|vidri|glass/i.test(m.n || '')) return new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, colorWrite: false, side: THREE.DoubleSide });
     if (m.a < 0.02) return new THREE.MeshBasicMaterial({ visible: false });   // (0.30.890) opacidad 0: en SketchUp no se ve
     if (m.a < 0.999) { p.transparent = true; p.opacity = m.a; p.depthWrite = false; }
     if (m.t) { const t = tl.load(m.t + '?v=' + CARGA);   /* (0.30.893) con ?v: no se queda la textura del avance de antes */ t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; p.map = t; p.color = new THREE.Color(0xffffff); }
@@ -269,15 +281,34 @@ canvas.addEventListener('pointerup', e => {
   if (modoMedir) return medir(hit);
   if (!hit) return cerrarTarjeta();
   const ud = hit.object.userData;
-  // (0.30.901) puerta o cajón: solo se abre o se cierra (antes también salía la tarjeta y tapaba lo que se abría). La
-  // tarjeta del mueble sale al tocar lo que no se mueve: costado, cubierta, zoclo…
+  // (0.30.904) el toque hace lo que diga el modo escogido abajo: «Abrir» abre y cierra puertas y cajones (también al
+  // pedir cambios); «Información» y «Medidas» escogen el mueble (aunque se toque su puerta) y sacan su tarjeta
   let mu = -1;
   if (typeof ud.mu === 'number') mu = ud.mu;
   else if (Array.isArray(ud.mu)) { const t = hit.faceIndex; for (const [ini, m] of ud.mu) { if (ini <= t) mu = m; else break; } }
-  if (ud.key) { alternar(ud.key); cerrarTarjeta(); return; }
-  if (enCambios) return;   // pidiendo cambios: solo abrir y cerrar, sin tarjetas encima
-  if (mu >= 0) tarjeta(mu); else cerrarTarjeta();
+  if (enCambios || modo === 'abrir') { if (ud.key) alternar(ud.key); return; }
+  if (mu < 0) mu = muebleEn(hit.point);   // (0.30.902) cubierta o zoclo de la corrida: el mueble que está ahí
+  if (mu < 0) return cerrarTarjeta();
+  if (modo === 'medidas') tarjetaMedidas(mu); else tarjeta(mu);
 });
+// (0.30.902) la cubierta y el zoclo no son parte del mueble (van con la corrida): se busca el mueble cuya caja queda
+// justo debajo de ese punto (cubierta) o junto a él (zoclo, cantos de la cubierta). Medidas en pulgadas, como SketchUp
+const _inv = new THREE.Matrix4(), _pl = new THREE.Vector3();
+function muebleEn(pMundo){
+  if (!D.muebles) return -1;
+  const pr = raiz.worldToLocal(pMundo.clone());
+  let mejor = -1, dist = Infinity;
+  D.muebles.forEach((m, i) => {
+    if (!m.t || !m.bx) return;
+    _inv.fromArray(m.t).invert(); _pl.copy(pr).applyMatrix4(_inv);
+    const [x0, y0, z0, x1, y1, z1] = m.bx, h = 2;   // 2" de holgura (la cubierta sale un poco del mueble)
+    if (_pl.x < x0 - h || _pl.x > x1 + h || _pl.y < y0 - 4 || _pl.y > y1 + 4) return;
+    if (_pl.z < z0 - 6 || _pl.z > z1 + 10) return;   // arriba 10": cubierta, tarja o parrilla encima; abajo 6": el zoclo
+    const d = _pl.z > z1 ? _pl.z - z1 : (_pl.z < z0 ? z0 - _pl.z : 0);
+    if (d < dist) { dist = d; mejor = i; }
+  });
+  return mejor;
+}
 // (0.30.897) tarjeta del mueble: qué es, medidas, colores, qué tiene y sus herrajes; el mueble se resalta
 const esc = s => String(s).replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' })[c]);
 let muSel = -1, marco = null;
@@ -298,9 +329,18 @@ function tarjeta(mi){
   if (m.tn) h += fila('Tiene', m.tn.map(esc).join(' · '));
   if (m.he) h += fila('Herrajes', m.he.map(esc).join(' · '));
   h += '<div class="nota">Medidas por fuera del mueble. La letra es la misma de tus láminas.</div>';
-  if (D.wa) h += '<button class="b chico" style="margin-top:8px" onclick="cambioMueble()">✏️ Pedir un cambio en este mueble</button>';
+  // (0.30.905) sin «Pedir un cambio en este mueble»: los cambios van por WhatsApp con capturas
   $('tTxt').innerHTML = h;
-  $('tarjeta').style.display = 'block';
+  $('tarjeta').style.bottom = ($('botones').offsetHeight + 6) + 'px'; $('tarjeta').style.display = 'block';   // (0.30.905) arriba de los botones, sin taparlos
+}
+// (0.30.904) modo «Medidas»: la tarjeta solo con las medidas, grandes
+function tarjetaMedidas(mi){
+  const m = D.muebles[mi]; muSel = mi; resaltar(mi);
+  const c = (t, v) => '<div>' + t + '<b>' + fmtCm(v) + '</b></div>';
+  $('tTxt').innerHTML = '<b class="l">' + esc(m.l || '') + '</b><b>' + esc(m.n || 'Mueble') + '</b>' +
+    '<div class="gran">' + c('Ancho', m.an) + c('Alto', m.al) + c('Fondo', m.fo) + '</div>' +
+    '<div class="nota">Medidas por fuera del mueble. Para medir entre dos puntos, escoge «Medir».</div>';
+  $('tarjeta').style.bottom = ($('botones').offsetHeight + 6) + 'px'; $('tarjeta').style.display = 'block';   // (0.30.905) arriba de los botones, sin taparlos
 }
 window.cerrarTarjeta = () => { $('tarjeta').style.display = 'none'; muSel = -1; resaltar(-1); };
 const nomMueble = mi => { const m = D.muebles[mi]; return m ? 'Mueble ' + (m.l ? m.l + ' (' + (m.n || 'mueble') + ')' : (m.n || '')) : ''; };
@@ -328,10 +368,19 @@ let porDentro = false;
 $('bDentro').onclick = () => { porDentro = !porDentro; frentes.forEach(g => g.visible = !porDentro);
   $('bDentro').textContent = porDentro ? 'Con puertas' : 'Ver por dentro'; $('bDentro').classList.toggle('on', porDentro);
   ayuda(porDentro ? 'Sin puertas ni frentes: así se ve por dentro. Toca un cajón para sacarlo' : 'Con puertas y frentes'); };
-$('bMed').onclick = () => { medOn = !medOn; $('bMed').classList.toggle('on', medOn); if (medOn) ayuda('Medidas de los muros y de cada mueble (ancho × alto × fondo)'); };
-$('bMedir').onclick = () => { modoMedir = !modoMedir; $('bMedir').classList.toggle('on', modoMedir); medA = null;
+// (0.30.904) modos del toque (reemplazan a los botones «Medidas» y «Medir»)
+let modo = 'abrir';
+const AYUDA_MODO = { abrir: 'Toca una puerta o un cajón para abrirlo o cerrarlo',
+  info: 'Toca un mueble para ver su información: color, qué tiene y sus herrajes',
+  medidas: 'Toca un mueble para ver sus medidas. Arriba de cada mueble y muro también salen',
+  medir: 'Toca dos puntos para medir entre ellos' };
+function ponerModo(m){
+  modo = m; modoMedir = m === 'medir'; medOn = m === 'medidas'; medA = null;
   if (medLinea) { scene.remove(medLinea); medLinea = null; } if (medEt) medEt.on = false;
-  ayuda(modoMedir ? 'Toca dos puntos para medir entre ellos' : 'Listo: toca puertas y cajones para abrirlos'); };
+  document.querySelectorAll('#modos span').forEach(s => s.classList.toggle('on', s.dataset.m === m));
+  cerrarTarjeta(); ayuda(AYUDA_MODO[m]);
+}
+document.querySelectorAll('#modos span').forEach(s => s.onclick = () => ponerModo(s.dataset.m));
 $('bVista').onclick = irInicio;
 
 // ---------- (0.30.894) autorizar y pedir cambios (todo va por WhatsApp: la página no tiene servidor) ----------
@@ -347,8 +396,8 @@ const cL = $('cLienzo'), cx = cL.getContext('2d');
 let enCambios = false, muCambio = -1;
 function modoCambios(on, mi){
   enCambios = on; muCambio = on && mi !== undefined ? mi : -1;
-  // (0.30.897) pidiendo cambios no se mide: un toque abre puertas y cajones
-  if (on && modoMedir) $('bMedir').onclick();
+  // (0.30.897) pidiendo cambios no se mide: un toque abre puertas y cajones (0.30.904: se pone el modo «Abrir»)
+  if (on && modo !== 'abrir') ponerModo('abrir');
   $('cBarra').style.display = on ? 'block' : 'none'; $('botones').style.display = on ? 'none' : 'flex'; cerrarTarjeta();
   if (on) { pasoEnvio(0); contarVistas(); }
 }
@@ -453,7 +502,7 @@ Promise.all([pedirA('modelo.json', 'json'), pedirA('modelo.bin', 'arrayBuffer')]
   if (d.wa) $('bWa').href = 'https://wa.me/' + d.wa; else ['bWa', 'bAutorizar', 'bCambios'].forEach(k => $(k).style.display = 'none');
   armar(); encuadrar(); etiquetasMedidas();
   if (!frentes.length) $('bDentro').style.display = 'none';
-  $('carga').style.display = 'none'; ayuda('Gira con un dedo · acerca con dos · toca una puerta o un cajón para abrirlo · toca el costado de un mueble para ver sus datos');
+  $('carga').style.display = 'none'; ayuda('Gira con un dedo · acerca con dos · abajo escoge qué hace un toque: Abrir, Información, Medidas o Medir');
   requestAnimationFrame(ciclo);
 }).catch(e => { $('cargaTxt').textContent = 'No se pudo cargar tu cocina (' + e.message + '). Revisa tu internet y vuelve a abrir el link.'; document.querySelector('#carga .r').style.display = 'none'; $('cargaEspera').style.display = 'none'; });
 </script>
