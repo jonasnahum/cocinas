@@ -53,6 +53,7 @@
   .et{position:fixed;transform:translate(-50%,-100%);background:rgba(255,255,255,.95);border:2px solid #b5651d;border-radius:10px;padding:3px 7px;font-size:12px;font-weight:700;white-space:nowrap;pointer-events:none;z-index:4}
   .et.mu{border-color:#1e64b4;color:#1e64b4}
   .et.md{border-color:#c62828;color:#c62828;transform:translate(-50%,-50%)}
+  .et.li{border-color:#2e7d32;color:#2e7d32;transform:translate(0,-50%);font-size:11px;padding:2px 6px}   /* (0.30.907) líneas del alzado */
   #carga{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:#f3eee8;z-index:10;font-size:16px}
   #carga .r{width:46px;height:46px;border:5px solid #e3d6c6;border-top-color:#b5651d;border-radius:50%;animation:g 1s linear infinite}
   @keyframes g{to{transform:rotate(360deg)}}
@@ -65,11 +66,11 @@
 <body>
 <canvas id="c"></canvas>
 <div id="barra"><h1><small>EL COCINATOR · TU COCINA EN 3D</small><span id="titulo">Tu cocina</span><span id="avance"></span></h1></div>
-<div id="ayuda">Gira con un dedo · acerca con dos · abajo escoge qué hace un toque: Abrir, Información, Medidas o Medir</div>
+<div id="ayuda">Gira con un dedo · acerca con dos · abajo escoge qué hace un toque: Abrir, Información, Medidas o Líneas</div>
 <div id="tarjeta"><button class="x" onclick="cerrarTarjeta()">✕</button><div id="tTxt"></div></div>
 <div id="botones">
   <!-- (0.30.904) qué hace un toque: abrir puertas, ver la información del mueble, sus medidas o medir entre dos puntos -->
-  <div class="modos" id="modos"><span data-m="abrir" class="on">🚪 Abrir</span><span data-m="info">ℹ️ Información</span><span data-m="medidas">📏 Medidas</span><span data-m="medir">📐 Medir</span></div>
+  <div class="modos" id="modos"><span data-m="abrir" class="on">🚪 Abrir</span><span data-m="info">ℹ️ Información</span><span data-m="medidas">📏 Medidas</span><span data-m="lineas">📐 Líneas</span></div>
   <span class="salto"></span>
   <!-- (0.30.905) sin «Ver por dentro» ni «Pedir cambios» (Jonas): con «Abrir» se ve por dentro, y los cambios el cliente los manda con capturas -->
   <button class="b chico" id="bDentro" hidden>Ver por dentro</button>
@@ -80,6 +81,7 @@
   <a class="b wa" id="bWa" href="#" target="_blank" rel="noopener">💬 Volver a WhatsApp</a>
 </div>
 <!-- (0.30.894) pedir cambios: barra mientras se escoge la vista, y el editor para dibujar y escribir sobre ella -->
+<!-- (0.30.907) modo «Líneas» en lugar de «Medir»: orillas de los muebles en oscuro y líneas del alzado por delante de cada fila -->
 <div id="cBarra"><div id="cNormal"><div id="cTxt">Muévete hasta lo que quieres cambiar y pica <b>Marcar esta vista</b>.</div>
   <div class="fila"><button class="b ok" id="cMarcar">📷 Marcar esta vista</button><button class="b" id="cEnviar">Enviar</button><button class="b" id="cSalir">Cancelar</button></div></div>
   <!-- (0.30.899) enviar: un solo botón que comparte la lista y las imágenes juntas -->
@@ -142,7 +144,7 @@ function materiales(){
     const p = { color: new THREE.Color(`rgb(${m.c[0]},${m.c[1]},${m.c[2]})`), side: THREE.DoubleSide };
     // (0.30.903) vidrio casi transparente (EC Cristal 0.01): no se pinta, pero sí se toca (antes el toque lo atravesaba,
     // llegaba a la repisa de adentro y salía la tarjeta en vez de abrir la puerta de vidrio)
-    if (m.a < 0.02 && /crist|vidri|glass/i.test(m.n || '')) return new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, colorWrite: false, side: THREE.DoubleSide });
+    if (m.a < 0.02 && /crist|vidri|glass/i.test(m.n || '')) { const v = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, colorWrite: false, side: THREE.DoubleSide }); v.userData.vidrio = true; return v; }
     if (m.a < 0.02) return new THREE.MeshBasicMaterial({ visible: false });   // (0.30.890) opacidad 0: en SketchUp no se ve
     if (m.a < 0.999) { p.transparent = true; p.opacity = m.a; p.depthWrite = false; }
     if (m.t) { const t = tl.load(m.t + '?v=' + CARGA);   /* (0.30.893) con ?v: no se queda la textura del avance de antes */ t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; p.map = t; p.color = new THREE.Color(0xffffff); }
@@ -154,6 +156,7 @@ function materiales(){
 }
 
 // ---------- armar: lo fijo se junta por material (rápido en el celular); lo que se mueve va por pieza ----------
+const NO_SE_TOCA = new THREE.MeshBasicMaterial({ visible: false });   // (0.30.906)
 const lineaMat = new THREE.LineBasicMaterial({ color: 0x3a3a3a, transparent: true, opacity: 0.55 });
 let mats, geos = [], pickMu = [];   // pickMu: por malla junta, [triángulo inicial, mueble]
 const movs = {};   // key -> { f, meta, piezas: [{obj, kf, rel}] }
@@ -193,7 +196,9 @@ function armar(){
     bg.setAttribute('uv', new THREE.Float32BufferAttribute(B.u, 2));
     bg.setIndex(B.n > 65535 ? new THREE.Uint32BufferAttribute(B.i, 1) : new THREE.Uint16BufferAttribute(B.i, 1));
     bg.computeVertexNormals();
-    const me = new THREE.Mesh(bg, mats[mi]); me.userData.mu = B.mu; raiz.add(me);
+    // (0.30.906) vidrio que no se mueve (ventana, cancel, repisa de cristal): no recibe el toque, como antes; solo el
+    // de las puertas de vidrio lo recibe (si no, una ventana delante de los aéreos se quedaba con el toque)
+    const me = new THREE.Mesh(bg, mats[mi].userData.vidrio ? NO_SE_TOCA : mats[mi]); me.userData.mu = B.mu; raiz.add(me);
   });
   if (lin.length) { const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(lin, 3)); raiz.add(new THREE.LineSegments(lg, lineaMat)); }
   // 2. lo que se mueve: una malla por pieza y material
@@ -254,11 +259,61 @@ function etiquetasMedidas(){
   (D.muros || []).forEach(w => { const p = aMundo(w.c); p.y += 0.12; etiqueta(p, 'Muro · largo ' + fmtCm(w.L) + ' · alto ' + fmtCm(w.al)).grupo = 'med'; });
   (D.muebles || []).forEach(m => { const p = aMundo(m.c); p.y += 0.04; etiqueta(p, (m.l ? m.l + ' · ' : '') + fmtNum(m.an) + ' × ' + fmtNum(m.al) + ' × ' + fmtNum(m.fo) + (US ? '' : ' cm'), 'mu').grupo = 'med'; });
 }
+// (0.30.907) modo «Líneas»: las orillas de todo en oscuro y las líneas del alzado (zoclo, cubierta, aéreos…) en
+// cada fila de muebles (por delante de sus frentes), con su nombre y altura en una punta de la fila
+let linOn = false;
+const grupoLin = new THREE.Group(); grupoLin.visible = false; raiz.add(grupoLin);
+function lineasAlzado(){
+  const L = D.lineas || [];
+  if (!L.length) return;
+  const mat = new THREE.LineBasicMaterial({ color: 0x00a040 });
+  const matAtras = new THREE.LineBasicMaterial({ color: 0x00a040, transparent: true, opacity: 0.5 });
+  // filas: muebles con el mismo frente (misma dirección) y la espalda en la misma línea (±30"); el frente del mueble
+  // es su y menor y la espalda su y mayor (como en Calc). Cada línea va por delante de los muebles que llegan a su
+  // altura (cruza sus puertas y cajones: se ve si se alinean) y, más tenue, en la pared de punta a punta
+  const filas = [], M = new THREE.Matrix4(), v = new THREE.Vector3();
+  (D.muebles || []).forEach(m => {
+    if (!m.t || !m.bx) return;
+    M.fromArray(m.t); const b = m.bx;
+    const o = new THREE.Vector3(0, 0, 0).applyMatrix4(M);
+    const ax = new THREE.Vector3(1, 0, 0).applyMatrix4(M).sub(o); ax.z = 0;
+    const ny = new THREE.Vector3(0, 1, 0).applyMatrix4(M).sub(o); ny.z = 0;
+    if (ax.lengthSq() < 1e-9 || ny.lengthSq() < 1e-9) return;
+    ax.normalize(); ny.normalize();
+    let s0 = Infinity, s1 = -Infinity, d = -Infinity, fr = Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const x of [b[0], b[3]]) for (const y of [b[1], b[4]]) for (const z of [b[2], b[5]]) {
+      v.set(x, y, z).applyMatrix4(M); const s = v.x * ax.x + v.y * ax.y, t = v.x * ny.x + v.y * ny.y;
+      s0 = Math.min(s0, s); s1 = Math.max(s1, s); d = Math.max(d, t); fr = Math.min(fr, t); z0 = Math.min(z0, v.z); z1 = Math.max(z1, v.z);
+    }
+    let f = filas.find(f => f.ax.dot(ax) > 0.995 && Math.abs(f.d - d) < 30);
+    if (!f) filas.push(f = { ax, ny, d, s0, s1, z1, mus: [] });
+    else { f.d = Math.max(f.d, d); f.s0 = Math.min(f.s0, s0); f.s1 = Math.max(f.s1, s1); f.z1 = Math.max(f.z1, z1); }
+    f.mus.push({ fr, z0, z1, s0, s1 });
+  });
+  filas.forEach(f => {
+    L.forEach(([nm, cm]) => {
+      const z = cm / 2.54; if (z > f.z1 + 1) return;   // solo hasta lo más alto de esa fila
+      const P = (s, t) => new THREE.Vector3(f.ax.x * s + f.ny.x * t, f.ax.y * s + f.ny.y * t, z);
+      const seg = (s0, s1, t, m) => grupoLin.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([P(s0, t), P(s1, t)]), m));
+      seg(f.s0 - 3, f.s1 + 3, f.d + 0.3, matAtras);   // en la pared, de punta a punta de la fila
+      // y por delante de cada mueble que llega a esa altura (cruza sus puertas y cajones)
+      const ahi = f.mus.filter(m => z >= m.z0 - 4 && z <= m.z1 + 1);
+      ahi.forEach(m => seg(m.s0, m.s1, m.fr - 0.4, mat));
+      const ini = ahi.length ? Math.min(...ahi.map(m => m.s0)) : f.s0;
+      const p = P(ini - 2, ahi.length ? ahi.find(m => m.s0 === ini).fr - 0.4 : f.d + 0.3).multiplyScalar(PULG).applyAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
+      etiqueta(p, esc(nm) + ' · ' + fmtCm(cm), 'li').grupo = 'lin';
+    });
+  });
+}
+function verLineas(on){
+  linOn = on; grupoLin.visible = on;
+  lineaMat.color.set(on ? 0x111111 : 0x3a3a3a); lineaMat.opacity = on ? 1 : 0.55;
+}
 const _v = new THREE.Vector3();
 function moverEtiquetas(){
   const w = innerWidth, h = innerHeight;
   etiquetas.forEach(e => {
-    const ver = e.grupo === 'med' ? medOn : e.on;
+    const ver = e.grupo === 'med' ? medOn : e.grupo === 'lin' ? linOn : e.on;
     if (!ver) { e.el.style.display = 'none'; return; }
     _v.copy(e.pos).project(camera);
     if (_v.z > 1) { e.el.style.display = 'none'; return; }
@@ -286,7 +341,7 @@ canvas.addEventListener('pointerup', e => {
   let mu = -1;
   if (typeof ud.mu === 'number') mu = ud.mu;
   else if (Array.isArray(ud.mu)) { const t = hit.faceIndex; for (const [ini, m] of ud.mu) { if (ini <= t) mu = m; else break; } }
-  if (enCambios || modo === 'abrir') { if (ud.key) alternar(ud.key); return; }
+  if (enCambios || modo === 'abrir' || modo === 'lineas') { if (ud.key) alternar(ud.key); return; }   // (0.30.907) en «Líneas» también abre
   if (mu < 0) mu = muebleEn(hit.point);   // (0.30.902) cubierta o zoclo de la corrida: el mueble que está ahí
   if (mu < 0) return cerrarTarjeta();
   if (modo === 'medidas') tarjetaMedidas(mu); else tarjeta(mu);
@@ -339,7 +394,7 @@ function tarjetaMedidas(mi){
   const c = (t, v) => '<div>' + t + '<b>' + fmtCm(v) + '</b></div>';
   $('tTxt').innerHTML = '<b class="l">' + esc(m.l || '') + '</b><b>' + esc(m.n || 'Mueble') + '</b>' +
     '<div class="gran">' + c('Ancho', m.an) + c('Alto', m.al) + c('Fondo', m.fo) + '</div>' +
-    '<div class="nota">Medidas por fuera del mueble. Para medir entre dos puntos, escoge «Medir».</div>';
+    '<div class="nota">Medidas por fuera del mueble. Para ver cómo se alinean los muebles, escoge «Líneas».</div>';
   $('tarjeta').style.bottom = ($('botones').offsetHeight + 6) + 'px'; $('tarjeta').style.display = 'block';   // (0.30.905) arriba de los botones, sin taparlos
 }
 window.cerrarTarjeta = () => { $('tarjeta').style.display = 'none'; muSel = -1; resaltar(-1); };
@@ -373,9 +428,9 @@ let modo = 'abrir';
 const AYUDA_MODO = { abrir: 'Toca una puerta o un cajón para abrirlo o cerrarlo',
   info: 'Toca un mueble para ver su información: color, qué tiene y sus herrajes',
   medidas: 'Toca un mueble para ver sus medidas. Arriba de cada mueble y muro también salen',
-  medir: 'Toca dos puntos para medir entre ellos' };
+  lineas: 'Orillas de los muebles y líneas de altura en los muros. Un toque abre o cierra puertas y cajones' };   // (0.30.907) en lugar de «Medir»
 function ponerModo(m){
-  modo = m; modoMedir = m === 'medir'; medOn = m === 'medidas'; medA = null;
+  modo = m; modoMedir = m === 'medir'; medOn = m === 'medidas'; medA = null; verLineas(m === 'lineas');
   if (medLinea) { scene.remove(medLinea); medLinea = null; } if (medEt) medEt.on = false;
   document.querySelectorAll('#modos span').forEach(s => s.classList.toggle('on', s.dataset.m === m));
   cerrarTarjeta(); ayuda(AYUDA_MODO[m]);
@@ -500,9 +555,9 @@ Promise.all([pedirA('modelo.json', 'json'), pedirA('modelo.bin', 'arrayBuffer')]
     $('avance').innerHTML = 'Avance: <b>' + d.avance.replace(/[<>&]/g, '') + '</b>' + (fecha ? ' · ' + fecha : '') + (d.maqueta ? ' · en blanco, los colores van después' : '');
   }
   if (d.wa) $('bWa').href = 'https://wa.me/' + d.wa; else ['bWa', 'bAutorizar', 'bCambios'].forEach(k => $(k).style.display = 'none');
-  armar(); encuadrar(); etiquetasMedidas();
+  armar(); encuadrar(); etiquetasMedidas(); lineasAlzado();
   if (!frentes.length) $('bDentro').style.display = 'none';
-  $('carga').style.display = 'none'; ayuda('Gira con un dedo · acerca con dos · abajo escoge qué hace un toque: Abrir, Información, Medidas o Medir');
+  $('carga').style.display = 'none'; ayuda('Gira con un dedo · acerca con dos · abajo escoge qué hace un toque: Abrir, Información, Medidas o Líneas');
   requestAnimationFrame(ciclo);
 }).catch(e => { $('cargaTxt').textContent = 'No se pudo cargar tu cocina (' + e.message + '). Revisa tu internet y vuelve a abrir el link.'; document.querySelector('#carga .r').style.display = 'none'; $('cargaEspera').style.display = 'none'; });
 </script>
