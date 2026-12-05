@@ -58,7 +58,7 @@
 <body>
 <canvas id="c"></canvas>
 <div id="barra"><h1><small>EL COCINATOR · TU COCINA EN 3D</small><span id="titulo">Tu cocina</span><span id="avance"></span></h1></div>
-<div id="ayuda">Gira con un dedo · acerca con dos · toca una puerta o un cajón para abrirlo y ver los datos de su mueble</div>
+<div id="ayuda">Gira con un dedo · acerca con dos · toca una puerta o un cajón para abrirlo · toca el costado de un mueble para ver sus datos</div>
 <div id="tarjeta"><button class="x" onclick="cerrarTarjeta()">✕</button><div id="tTxt"></div></div>
 <div id="botones">
   <button class="b" id="bDentro">Ver por dentro</button>
@@ -269,13 +269,14 @@ canvas.addEventListener('pointerup', e => {
   if (modoMedir) return medir(hit);
   if (!hit) return cerrarTarjeta();
   const ud = hit.object.userData;
-  // (0.30.897) puerta o cajón: se abre y también se escoge su mueble (casi todo lo que se ve de un mueble son frentes)
+  // (0.30.901) puerta o cajón: solo se abre o se cierra (antes también salía la tarjeta y tapaba lo que se abría). La
+  // tarjeta del mueble sale al tocar lo que no se mueve: costado, cubierta, zoclo…
   let mu = -1;
   if (typeof ud.mu === 'number') mu = ud.mu;
   else if (Array.isArray(ud.mu)) { const t = hit.faceIndex; for (const [ini, m] of ud.mu) { if (ini <= t) mu = m; else break; } }
-  if (ud.key) alternar(ud.key);
+  if (ud.key) { alternar(ud.key); cerrarTarjeta(); return; }
   if (enCambios) return;   // pidiendo cambios: solo abrir y cerrar, sin tarjetas encima
-  if (mu >= 0) tarjeta(mu); else if (!ud.key) cerrarTarjeta();
+  if (mu >= 0) tarjeta(mu); else cerrarTarjeta();
 });
 // (0.30.897) tarjeta del mueble: qué es, medidas, colores, qué tiene y sus herrajes; el mueble se resalta
 const esc = s => String(s).replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' })[c]);
@@ -452,7 +453,7 @@ Promise.all([pedirA('modelo.json', 'json'), pedirA('modelo.bin', 'arrayBuffer')]
   if (d.wa) $('bWa').href = 'https://wa.me/' + d.wa; else ['bWa', 'bAutorizar', 'bCambios'].forEach(k => $(k).style.display = 'none');
   armar(); encuadrar(); etiquetasMedidas();
   if (!frentes.length) $('bDentro').style.display = 'none';
-  $('carga').style.display = 'none'; ayuda('Gira con un dedo · acerca con dos · toca una puerta o un cajón para abrirlo y ver los datos de su mueble');
+  $('carga').style.display = 'none'; ayuda('Gira con un dedo · acerca con dos · toca una puerta o un cajón para abrirlo · toca el costado de un mueble para ver sus datos');
   requestAnimationFrame(ciclo);
 }).catch(e => { $('cargaTxt').textContent = 'No se pudo cargar tu cocina (' + e.message + '). Revisa tu internet y vuelve a abrir el link.'; document.querySelector('#carga .r').style.display = 'none'; $('cargaEspera').style.display = 'none'; });
 </script>
