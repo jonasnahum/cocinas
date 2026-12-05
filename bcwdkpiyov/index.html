@@ -6,6 +6,7 @@
 <title>Tu cocina en 3D · El Cocinator</title>
 <!-- (0.30.888) Visor 3D para el cliente: lo sube Muebles › Visor 3D (visor.rb) junto con modelo.json -->
 <!-- (0.30.893) avances (el mismo link se actualiza), «Ver por dentro», sin «Abrir todo»; geometría en modelo.bin -->
+<!-- (0.30.897) tarjeta con los datos del mueble (y se resalta), pedir un cambio en un mueble, cambios al mismo WhatsApp en 2 pasos, sin medir al pedir cambios -->
 <style>
   html,body{margin:0;height:100%;overflow:hidden;background:#f3eee8;font-family:"Segoe UI",Roboto,Arial,sans-serif;color:#1f2328}
   #c{position:fixed;inset:0;width:100%;height:100%;touch-action:none;display:block}
@@ -31,12 +32,18 @@
   #cAbajo .pista{font-size:13px;color:#555}
   #cNota{width:100%;box-sizing:border-box;margin-top:8px;font-size:15px;padding:8px;border:1px solid #ccc;border-radius:8px;font-family:inherit}
   .wa{background:#25d366;color:#fff;text-decoration:none;display:inline-flex;align-items:center;gap:6px}
+  .wa.hecho{opacity:.55}
+  .b:disabled{opacity:.45}
   #ayuda{position:fixed;left:50%;top:64px;transform:translateX(-50%);background:rgba(31,35,40,.85);color:#fff;font-size:13px;padding:8px 14px;border-radius:16px;z-index:6;max-width:90%;text-align:center;transition:opacity .6s}
   #tarjeta{position:fixed;left:12px;right:12px;bottom:78px;margin:auto;max-width:420px;background:#fff;border-radius:14px;box-shadow:0 3px 14px rgba(0,0,0,.25);padding:12px 14px;z-index:6;display:none}
   #tarjeta b.l{color:#b5651d;font-size:24px;margin-right:6px}
   #tarjeta .x{float:right;border:0;background:none;font-size:20px;color:#888}
   #tarjeta .med{font-size:17px;font-weight:700;margin-top:4px}
   #tarjeta .nota{font-size:12px;color:#777;margin-top:4px}
+  /* (0.30.897) datos del mueble */
+  #tarjeta{bottom:118px;max-height:52vh;overflow:auto}
+  #tarjeta .dt{font-size:14px;margin-top:5px;display:flex;gap:6px}
+  #tarjeta .dt span{flex:0 0 72px;color:#b5651d;font-weight:700}
   .et{position:fixed;transform:translate(-50%,-100%);background:rgba(255,255,255,.95);border:2px solid #b5651d;border-radius:10px;padding:3px 7px;font-size:12px;font-weight:700;white-space:nowrap;pointer-events:none;z-index:4}
   .et.mu{border-color:#1e64b4;color:#1e64b4}
   .et.md{border-color:#c62828;color:#c62828;transform:translate(-50%,-50%)}
@@ -52,7 +59,7 @@
 <body>
 <canvas id="c"></canvas>
 <div id="barra"><h1><small>EL COCINATOR · TU COCINA EN 3D</small><span id="titulo">Tu cocina</span><span id="avance"></span></h1></div>
-<div id="ayuda">Gira con un dedo · acerca con dos · toca una puerta o un cajón para abrirlo</div>
+<div id="ayuda">Gira con un dedo · acerca con dos · toca una puerta o un cajón para abrirlo y ver los datos de su mueble</div>
 <div id="tarjeta"><button class="x" onclick="cerrarTarjeta()">✕</button><div id="tTxt"></div></div>
 <div id="botones">
   <button class="b" id="bDentro">Ver por dentro</button>
@@ -65,8 +72,11 @@
   <a class="b wa" id="bWa" href="#" target="_blank" rel="noopener">💬 Volver a WhatsApp</a>
 </div>
 <!-- (0.30.894) pedir cambios: barra mientras se escoge la vista, y el editor para dibujar y escribir sobre ella -->
-<div id="cBarra"><div id="cTxt">Muévete hasta lo que quieres cambiar y pica <b>Marcar esta vista</b>.</div>
+<div id="cBarra"><div id="cNormal"><div id="cTxt">Muévete hasta lo que quieres cambiar y pica <b>Marcar esta vista</b>.</div>
   <div class="fila"><button class="b ok" id="cMarcar">📷 Marcar esta vista</button><button class="b" id="cEnviar">Enviar</button><button class="b" id="cSalir">Cancelar</button></div></div>
+  <!-- (0.30.897) enviar en dos pasos, al mismo WhatsApp de la autorización -->
+  <div id="cPasos" style="display:none"><div id="cPasosTxt"></div>
+  <div class="fila"><a class="b wa" id="cPaso1" href="#" target="_blank" rel="noopener">💬 1. Mandar la lista</a><button class="b" id="cPaso2" disabled>📷 2. Mandar las imágenes</button><button class="b chico" id="cAtras">↩ Atrás</button></div></div></div>
 <div id="cEditor">
   <div id="cLienzoCaja"><canvas id="cLienzo"></canvas></div>
   <div id="cAbajo">
@@ -258,18 +268,40 @@ canvas.addEventListener('pointerup', e => {
   if (modoMedir) return medir(hit);
   if (!hit) return cerrarTarjeta();
   const ud = hit.object.userData;
-  if (ud.key) { alternar(ud.key); return; }
+  // (0.30.897) puerta o cajón: se abre y también se escoge su mueble (casi todo lo que se ve de un mueble son frentes)
   let mu = -1;
-  if (Array.isArray(ud.mu)) { const t = hit.faceIndex; for (const [ini, m] of ud.mu) { if (ini <= t) mu = m; else break; } }
-  if (mu >= 0) tarjeta(D.muebles[mu]); else cerrarTarjeta();
+  if (typeof ud.mu === 'number') mu = ud.mu;
+  else if (Array.isArray(ud.mu)) { const t = hit.faceIndex; for (const [ini, m] of ud.mu) { if (ini <= t) mu = m; else break; } }
+  if (ud.key) alternar(ud.key);
+  if (enCambios) return;   // pidiendo cambios: solo abrir y cerrar, sin tarjetas encima
+  if (mu >= 0) tarjeta(mu); else if (!ud.key) cerrarTarjeta();
 });
-function tarjeta(m){
-  $('tTxt').innerHTML = '<b class="l">' + (m.l || '') + '</b><b>' + (m.n || 'Mueble') + '</b>' +
-    '<div class="med">' + fmtCm(m.an) + ' de ancho · ' + fmtCm(m.al) + ' de alto · ' + fmtCm(m.fo) + ' de fondo</div>' +
-    '<div class="nota">Medidas por fuera del mueble. La letra es la misma de tus láminas.</div>';
+// (0.30.897) tarjeta del mueble: qué es, medidas, colores, qué tiene y sus herrajes; el mueble se resalta
+const esc = s => String(s).replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' })[c]);
+let muSel = -1, marco = null;
+function resaltar(mi){
+  if (marco) { raiz.remove(marco); marco.children.forEach(o => o.geometry && o.geometry.dispose()); marco = null; }
+  const m = D.muebles[mi]; if (!m || !m.t || !m.bx) return;
+  const b = new THREE.Box3(new THREE.Vector3(m.bx[0], m.bx[1], m.bx[2]), new THREE.Vector3(m.bx[3], m.bx[4], m.bx[5]));
+  const h = new THREE.Box3Helper(b.expandByScalar(0.3), 0x1e64b4); h.material.depthTest = false; h.material.transparent = true; h.renderOrder = 8;
+  marco = new THREE.Group(); marco.matrixAutoUpdate = false; marco.matrix.fromArray(m.t); marco.add(h); raiz.add(marco);
+}
+function tarjeta(mi){
+  const m = D.muebles[mi]; muSel = mi; resaltar(mi);
+  const fila = (t, v) => '<div class="dt"><span>' + t + '</span>' + v + '</div>';
+  let h = '<b class="l">' + esc(m.l || '') + '</b><b>' + esc(m.n || 'Mueble') + '</b>' +
+    '<div class="med">' + fmtCm(m.an) + ' de ancho · ' + fmtCm(m.al) + ' de alto · ' + fmtCm(m.fo) + ' de fondo</div>';
+  if (m.ce) h += fila('Color', esc(m.ce) + (m.ci ? ' · por dentro ' + esc(m.ci) : ''));
+  else if (D.maqueta) h += fila('Color', 'en blanco: los colores van en el avance de Colores');
+  if (m.tn) h += fila('Tiene', m.tn.map(esc).join(' · '));
+  if (m.he) h += fila('Herrajes', m.he.map(esc).join(' · '));
+  h += '<div class="nota">Medidas por fuera del mueble. La letra es la misma de tus láminas.</div>';
+  if (D.wa) h += '<button class="b chico" style="margin-top:8px" onclick="cambioMueble()">✏️ Pedir un cambio en este mueble</button>';
+  $('tTxt').innerHTML = h;
   $('tarjeta').style.display = 'block';
 }
-window.cerrarTarjeta = () => { $('tarjeta').style.display = 'none'; };
+window.cerrarTarjeta = () => { $('tarjeta').style.display = 'none'; muSel = -1; resaltar(-1); };
+const nomMueble = mi => { const m = D.muebles[mi]; return m ? 'Mueble ' + (m.l ? m.l + ' (' + (m.n || 'mueble') + ')' : (m.n || '')) : ''; };
 function medir(hit){
   if (!hit) return;
   const p = hit.point.clone();
@@ -310,17 +342,23 @@ $('bAutorizar').onclick = () => {
 const vistas = [];   // [{ blob, nota }]
 let trazos = [], trazo = null, fotoVista = null;
 const cL = $('cLienzo'), cx = cL.getContext('2d');
-function modoCambios(on){
+let enCambios = false, muCambio = -1;
+function modoCambios(on, mi){
+  enCambios = on; muCambio = on && mi !== undefined ? mi : -1;
+  // (0.30.897) pidiendo cambios no se mide: un toque abre puertas y cajones
+  if (on && modoMedir) $('bMedir').onclick();
   $('cBarra').style.display = on ? 'block' : 'none'; $('botones').style.display = on ? 'none' : 'flex'; cerrarTarjeta();
-  if (on) contarVistas();
+  if (on) { pasoEnvio(0); contarVistas(); }
 }
 function contarVistas(){
   $('cEnviar').textContent = vistas.length ? 'Enviar (' + vistas.length + ')' : 'Enviar';
   $('cEnviar').style.display = vistas.length ? '' : 'none';
+  const que = muCambio >= 0 ? ' en el <b>' + esc(nomMueble(muCambio)) + '</b>' : '';
   $('cTxt').innerHTML = vistas.length ? 'Llevas ' + vistas.length + ' vista' + (vistas.length > 1 ? 's' : '') + '. Marca otra o pica <b>Enviar</b>.'
-                                      : 'Muévete hasta lo que quieres cambiar (puedes abrir puertas y cajones) y pica <b>Marcar esta vista</b>.';
+                                      : 'Muévete hasta lo que quieres cambiar' + que + ' (toca puertas y cajones para abrirlos) y pica <b>Marcar esta vista</b>.';
 }
 $('bCambios').onclick = () => modoCambios(true);
+window.cambioMueble = () => modoCambios(true, muSel);
 $('cSalir').onclick = () => { if (vistas.length && !confirm('¿Salir sin enviar? Se pierden las vistas marcadas.')) return; vistas.length = 0; modoCambios(false); };
 $('cMarcar').onclick = () => {
   // la foto: se dibuja y se copia en el mismo momento (sin eso el lienzo de WebGL sale vacío)
@@ -328,7 +366,7 @@ $('cMarcar').onclick = () => {
   fotoVista = new Image(); fotoVista.onload = () => abrirEditor(); fotoVista.src = renderer.domElement.toDataURL('image/jpeg', 0.9);
 };
 function abrirEditor(){
-  cL.width = fotoVista.width; cL.height = fotoVista.height; trazos = []; $('cNota').value = '';
+  cL.width = fotoVista.width; cL.height = fotoVista.height; trazos = []; $('cNota').value = muCambio >= 0 ? nomMueble(muCambio) + ': ' : '';
   $('cEditor').style.display = 'flex'; pintar();
 }
 function pintar(){
@@ -363,20 +401,32 @@ $('cGuardar').onclick = () => {
   if (!nota && !trazos.length) { alert('Dibuja o escribe qué quieres cambiar.'); return; }
   conNota(nota, vistas.length + 1).toBlob(b => { vistas.push({ blob: b, nota }); $('cEditor').style.display = 'none'; contarVistas(); }, 'image/jpeg', 0.85);
 };
-$('cEnviar').onclick = async () => {
+// (0.30.897) los cambios van al mismo WhatsApp que la autorización. Una página no puede mandar imágenes a un número:
+// 1) la lista va directo a ese número (wa.me); 2) las imágenes se comparten y su conversación sale hasta arriba
+function pasoEnvio(n){
+  $('cNormal').style.display = n ? 'none' : ''; $('cPasos').style.display = n ? '' : 'none';
+  if (!n) return;
   const txt = 'Pido cambios en el avance ' + nomAvance() + ':\n' + vistas.map((v, i) => (i + 1) + '. ' + (v.nota || '(lo marqué en la imagen ' + (i + 1) + ')')).join('\n') +
               '\n' + location.href.split('?')[0];
+  $('cPaso1').href = linkWa(txt);
+  $('cPaso1').classList.toggle('hecho', n > 1); $('cPaso2').disabled = n < 2; $('cPaso2').classList.toggle('ok', n === 2);
+  $('cPasosTxt').innerHTML = n === 1 ? 'Paso 1: manda la lista de cambios al WhatsApp de tu proyecto.'
+    : 'Paso 2: manda las imágenes. Escoge <b>WhatsApp</b> y la misma conversación (sale hasta arriba).';
+}
+$('cEnviar').onclick = () => pasoEnvio(1);
+$('cPaso1').onclick = () => setTimeout(() => pasoEnvio(2), 300);
+$('cPaso2').onclick = async () => {
   const files = vistas.map((v, i) => new File([v.blob], 'cambio ' + (i + 1) + '.jpg', { type: 'image/jpeg' }));
-  // en el celular se comparten las imágenes con el texto (escoge WhatsApp); si no se puede, se bajan y se abre WhatsApp
   if (navigator.canShare && navigator.canShare({ files })) {
-    try { await navigator.share({ files, text: txt }); vistas.length = 0; modoCambios(false); ayuda('Listo: mándalo en la conversación de WhatsApp'); return; }
-    catch (e) { if (e.name === 'AbortError') return; }
+    try { await navigator.share({ files }); } catch (e) { if (e.name === 'AbortError') return; }
+  } else {
+    // computadora: las imágenes se guardan para adjuntarlas en la conversación
+    files.forEach(f => { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); });
+    alert('Se guardaron ' + files.length + ' imagen' + (files.length > 1 ? 'es' : '') + ' en tu dispositivo: adjúntalas en la conversación de WhatsApp.');
   }
-  files.forEach(f => { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); });
-  alert('Se guardaron ' + files.length + ' imagen' + (files.length > 1 ? 'es' : '') + ' en tu dispositivo. Ahora se abre WhatsApp con el texto: adjúntalas en la conversación.');
-  vistas.length = 0; modoCambios(false);
-  location.href = linkWa(txt);
+  vistas.length = 0; modoCambios(false); ayuda('Listo: tus cambios van en WhatsApp');
 };
+$('cAtras').onclick = () => pasoEnvio(0);
 
 // ---------- ciclo ----------
 let ant = performance.now();
@@ -402,7 +452,7 @@ Promise.all([pedirA('modelo.json', 'json'), pedirA('modelo.bin', 'arrayBuffer')]
   if (d.wa) $('bWa').href = 'https://wa.me/' + d.wa; else ['bWa', 'bAutorizar', 'bCambios'].forEach(k => $(k).style.display = 'none');
   armar(); encuadrar(); etiquetasMedidas();
   if (!frentes.length) $('bDentro').style.display = 'none';
-  $('carga').style.display = 'none'; ayuda('Gira con un dedo · acerca con dos · toca una puerta o un cajón para abrirlo');
+  $('carga').style.display = 'none'; ayuda('Gira con un dedo · acerca con dos · toca una puerta o un cajón para abrirlo y ver los datos de su mueble');
   requestAnimationFrame(ciclo);
 }).catch(e => { $('cargaTxt').textContent = 'No se pudo cargar tu cocina (' + e.message + '). Revisa tu internet y vuelve a abrir el link.'; document.querySelector('#carga .r').style.display = 'none'; });
 </script>
