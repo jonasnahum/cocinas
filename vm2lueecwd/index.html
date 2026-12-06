@@ -1,0 +1,719 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Tu cocina en 3D · El Cocinator</title>
+<!-- (0.30.888) Visor 3D para el cliente: lo sube Muebles › Visor 3D (visor.rb) junto con modelo.json -->
+<!-- (0.30.893) avances (el mismo link se actualiza), «Ver por dentro», sin «Abrir todo»; geometría en modelo.bin -->
+<!-- (0.30.897) tarjeta con los datos del mueble (y se resalta), pedir un cambio en un mueble, cambios al mismo WhatsApp en 2 pasos, sin medir al pedir cambios -->
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#f3eee8;font-family:"Segoe UI",Roboto,Arial,sans-serif;color:#1f2328}
+  #c{position:fixed;inset:0;width:100%;height:100%;touch-action:none;display:block}
+  #barra{position:fixed;left:0;right:0;top:0;display:flex;align-items:center;gap:8px;padding:10px 12px;background:rgba(255,255,255,.92);box-shadow:0 1px 6px rgba(0,0,0,.12);z-index:5}
+  #barra h1{font-size:16px;margin:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #barra h1 small{display:block;font-size:11px;color:#b5651d;font-weight:700;letter-spacing:.5px}
+  #avance{display:block;font-size:12px;font-weight:600;color:#555;margin-top:2px;white-space:normal}
+  #avance b{color:#1f2328}
+  #botones{position:fixed;left:0;right:0;bottom:0;display:flex;gap:8px;padding:10px;justify-content:center;flex-wrap:wrap;z-index:5;
+    background:linear-gradient(transparent,rgba(243,238,232,.95) 35%)}
+  .b{border:0;border-radius:22px;padding:11px 15px;font-size:15px;font-weight:700;background:#fff;color:#1f2328;box-shadow:0 1px 5px rgba(0,0,0,.18);cursor:pointer}
+  .b.on{background:#b5651d;color:#fff}
+  .b.ok{background:#2e7d4f;color:#fff}
+  .b.chico{padding:7px 11px;font-size:13px}
+  .salto{flex-basis:100%;height:0}
+  /* (0.30.904) modos del toque */
+  .modos{display:flex;background:#fff;border-radius:22px;box-shadow:0 1px 5px rgba(0,0,0,.18);overflow:hidden;width:100%;max-width:440px}
+  .modos span{flex:1 1 auto;text-align:center;padding:10px 3px;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap;user-select:none;letter-spacing:-.2px}
+  .modos span.on{background:#b5651d;color:#fff}
+  /* (0.30.912) capas: información que se prende y se apaga (muros, instalaciones…) */
+  .capas{display:flex;gap:6px;align-items:center;justify-content:center;flex-wrap:wrap;width:100%;max-width:440px}
+  .capas[hidden]{display:none}
+  .capas b{font-size:12px;color:#555;margin-right:2px}
+  .capas span{background:#fff;border-radius:16px;padding:6px 11px;font-size:12.5px;font-weight:700;box-shadow:0 1px 4px rgba(0,0,0,.16);cursor:pointer;user-select:none;white-space:nowrap}
+  .capas span.on{background:#1e64b4;color:#fff}
+  #tarjeta .gran{display:flex;gap:10px;margin-top:8px}
+  #tarjeta .gran div{flex:1;background:#f6efe7;border-radius:10px;padding:6px;text-align:center;font-size:12px;color:#777}
+  #tarjeta .gran b{display:block;font-size:19px;color:#1f2328}
+  /* (0.30.894) pedir cambios */
+  #cBarra{position:fixed;left:0;right:0;bottom:0;z-index:7;background:rgba(255,255,255,.97);box-shadow:0 -2px 10px rgba(0,0,0,.15);padding:10px 12px;display:none;text-align:center;font-size:14px}
+  #cBarra .fila,#cAbajo .fila{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:8px;align-items:center}
+  #cEditor{position:fixed;inset:0;z-index:8;background:#2b2b2b;display:none;flex-direction:column}
+  #cLienzoCaja{flex:1;display:flex;align-items:center;justify-content:center;overflow:hidden;min-height:0}
+  #cLienzo{max-width:100%;max-height:100%;touch-action:none;background:#fff}
+  #cAbajo{background:#fff;padding:10px 12px}
+  #cAbajo .pista{font-size:13px;color:#555}
+  #cNota{width:100%;box-sizing:border-box;margin-top:8px;font-size:15px;padding:8px;border:1px solid #ccc;border-radius:8px;font-family:inherit}
+  .wa{background:#25d366;color:#fff;text-decoration:none;display:inline-flex;align-items:center;gap:6px}
+  .b:disabled{opacity:.45}
+  #ayuda{position:fixed;left:50%;top:64px;transform:translateX(-50%);background:rgba(31,35,40,.85);color:#fff;font-size:13px;padding:8px 14px;border-radius:16px;z-index:6;max-width:90%;text-align:center;transition:opacity .6s}
+  #tarjeta{position:fixed;left:12px;right:12px;bottom:78px;margin:auto;max-width:420px;background:#fff;border-radius:14px;box-shadow:0 3px 14px rgba(0,0,0,.25);padding:12px 14px;z-index:6;display:none}
+  #tarjeta b.l{color:#b5651d;font-size:24px;margin-right:6px}
+  #tarjeta .x{float:right;border:0;background:none;font-size:20px;color:#888}
+  #tarjeta .med{font-size:17px;font-weight:700;margin-top:4px}
+  #tarjeta .nota{font-size:12px;color:#777;margin-top:4px}
+  /* (0.30.897) datos del mueble */
+  #tarjeta{bottom:118px;max-height:52vh;overflow:auto}
+  #tarjeta .dt{font-size:14px;margin-top:5px;display:flex;gap:6px}
+  #tarjeta .dt span{flex:0 0 72px;color:#b5651d;font-weight:700}
+  .et{position:fixed;transform:translate(-50%,-100%);background:rgba(255,255,255,.95);border:2px solid #b5651d;border-radius:10px;padding:3px 7px;font-size:12px;font-weight:700;white-space:nowrap;pointer-events:none;z-index:4}
+  .et.mu{border-color:#1e64b4;color:#1e64b4}
+  .et.md{border-color:#c62828;color:#c62828;transform:translate(-50%,-50%)}
+  .et.in{border-color:#1f2328;color:#1f2328;text-align:center;font-size:11px;padding:2px 7px;line-height:1.25}   /* (0.30.911) instalaciones */
+  .et.in small{font-weight:600;color:#555}
+  .et.mw{border-color:#1e64b4;color:#1e64b4;text-align:center;line-height:1.25}   /* (0.30.912) capa Muros */
+  .et.hw{border-color:#b5651d;color:#b5651d;text-align:center;font-size:11px;padding:2px 7px;line-height:1.25;transform:translate(-50%,-50%)}
+  .et.hw small,.et.mw small{font-weight:600;color:#555}
+  .et.li{border-color:#2e7d32;color:#2e7d32;transform:translate(0,-50%);font-size:11px;padding:2px 6px}   /* (0.30.907) líneas del alzado */
+  #carga{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:#f3eee8;z-index:10;font-size:16px}
+  #carga .r{width:46px;height:46px;border:5px solid #e3d6c6;border-top-color:#b5651d;border-radius:50%;animation:g 1s linear infinite}
+  @keyframes g{to{transform:rotate(360deg)}}
+</style>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+               "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/" } }
+</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="barra"><h1><small>EL COCINATOR · TU COCINA EN 3D</small><span id="titulo">Tu cocina</span><span id="avance"></span></h1></div>
+<div id="ayuda">Gira con un dedo · acerca con dos · abajo escoge qué hace un toque: Abrir, Información, Medidas o Líneas</div>
+<div id="tarjeta"><button class="x" onclick="cerrarTarjeta()">✕</button><div id="tTxt"></div></div>
+<div id="botones">
+  <!-- (0.30.904) qué hace un toque: abrir puertas, ver la información del mueble, sus medidas o medir entre dos puntos -->
+  <!-- (0.30.912) capas que se prenden y se apagan; las que no se subieron no salen -->
+  <div class="capas" id="capas" hidden><b>Capas</b></div>
+  <span class="salto"></span>
+  <div class="modos" id="modos"><span data-m="abrir" class="on">🚪 Abrir</span><span data-m="info">ℹ️ Información</span><span data-m="medidas">📏 Medidas</span><span data-m="lineas">📐 Líneas</span></div>
+  <span class="salto"></span>
+  <!-- (0.30.905) sin «Ver por dentro» ni «Pedir cambios» (Jonas): con «Abrir» se ve por dentro, y los cambios el cliente los manda con capturas -->
+  <button class="b chico" id="bDentro" hidden>Ver por dentro</button>
+  <button class="b chico" id="bVista">Inicio</button>
+  <span class="salto"></span>
+  <button class="b ok" id="bAutorizar">✅ Autorizar</button>
+  <button class="b" id="bCambios" hidden>✏️ Pedir cambios</button>
+  <a class="b wa" id="bWa" href="#" target="_blank" rel="noopener">💬 Volver a WhatsApp</a>
+</div>
+<!-- (0.30.894) pedir cambios: barra mientras se escoge la vista, y el editor para dibujar y escribir sobre ella -->
+<!-- (0.30.907) modo «Líneas» en lugar de «Medir»: orillas de los muebles en oscuro y líneas del alzado por delante de cada fila -->
+<div id="cBarra"><div id="cNormal"><div id="cTxt">Muévete hasta lo que quieres cambiar y pica <b>Marcar esta vista</b>.</div>
+  <div class="fila"><button class="b ok" id="cMarcar">📷 Marcar esta vista</button><button class="b" id="cEnviar">Enviar</button><button class="b" id="cSalir">Cancelar</button></div></div>
+  <!-- (0.30.899) enviar: un solo botón que comparte la lista y las imágenes juntas -->
+  <div id="cPasos" style="display:none"><div id="cPasosTxt"></div>
+  <div class="fila"><button class="b wa" id="cCompartir">📤 Compartir por WhatsApp</button><button class="b chico" id="cAtras">↩ Atrás</button></div></div></div>
+<div id="cEditor">
+  <div id="cLienzoCaja"><canvas id="cLienzo"></canvas></div>
+  <div id="cAbajo">
+    <div class="fila"><span class="pista">Dibuja con el dedo sobre lo que quieres cambiar</span><button class="b chico" id="cDeshacer">↩ Deshacer</button></div>
+    <textarea id="cNota" rows="2" placeholder="Escribe qué quieres cambiar (por ejemplo: este cajón más alto)"></textarea>
+    <div class="fila"><button class="b ok" id="cGuardar">Guardar esta vista</button><button class="b" id="cDescartar">Descartar</button></div>
+  </div>
+</div>
+<div id="carga"><div class="r"></div><div id="cargaTxt">Cargando tu cocina…</div>
+  <!-- (0.30.898) que el cliente no lo cierre antes de tiempo -->
+  <div id="cargaEspera" style="font-size:13px;color:#777;max-width:280px;text-align:center">Espera, por favor: puede tardar hasta un minuto según tu internet.</div></div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const $ = id => document.getElementById(id);
+const PULG = 0.0254;   // el modelo viene en pulgadas (SketchUp); el visor trabaja en metros
+let D, BIN, US = false;
+const CARGA = Date.now();   // (0.30.893) BIN: modelo.bin (puntos, triángulos, texturas y aristas en enteros)
+
+// ---------- medidas ----------
+function frac(v){ const s = v < 0 ? '-' : ''; v = Math.abs(v); let e = Math.floor(v), n = Math.round((v - e) * 16); if (n === 16) { e++; n = 0; }
+  if (!n) return s + e + '"'; let d = 16; while (n % 2 === 0) { n /= 2; d /= 2; } return s + (e ? e + ' ' : '') + n + '/' + d + '"'; }
+const fmtCm = cm => US ? frac(cm / 2.54) : (Math.round(cm * 10) / 10).toString().replace(/\.0$/, '') + ' cm';
+const fmtNum = cm => US ? frac(cm / 2.54) : (Math.round(cm * 10) / 10).toString().replace(/\.0$/, '');
+
+// ---------- escena ----------
+const canvas = $('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0xf3eee8);
+const camera = new THREE.PerspectiveCamera(50, 1, 0.05, 500);
+const controls = new OrbitControls(camera, canvas); controls.enableDamping = true; controls.dampingFactor = 0.12;
+scene.add(new THREE.HemisphereLight(0xffffff, 0xb8a990, 1.6));
+const sol = new THREE.DirectionalLight(0xffffff, 1.4); sol.position.set(3, 8, 5); scene.add(sol);
+const sol2 = new THREE.DirectionalLight(0xffffff, 0.5); sol2.position.set(-5, 4, -3); scene.add(sol2);
+// SketchUp tiene z hacia arriba y pulgadas: todo va dentro de «raiz» girado y en metros
+const raiz = new THREE.Group(); raiz.rotation.x = -Math.PI / 2; raiz.scale.setScalar(PULG); scene.add(raiz);
+
+function tamano(){ const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+addEventListener('resize', tamano); tamano();
+
+// (0.30.893) de modelo.bin: enteros de 16 bits entre min y min + rango → números normales
+function desQ(r, mins, rangos, dims){
+  if (!r) return null;
+  const q = new Uint16Array(BIN, r[0], r[1]), out = new Float32Array(r[1]);
+  for (let k = 0; k < q.length; k++) { const d = k % dims; out[k] = mins[d] + q[k] / 65535 * rangos[d]; }
+  return out;
+}
+
+function materiales(){
+  const tl = new THREE.TextureLoader();
+  return D.mats.map(m => {
+    const p = { color: new THREE.Color(`rgb(${m.c[0]},${m.c[1]},${m.c[2]})`), side: THREE.DoubleSide };
+    // (0.30.903) vidrio casi transparente (EC Cristal 0.01): no se pinta, pero sí se toca (antes el toque lo atravesaba,
+    // llegaba a la repisa de adentro y salía la tarjeta en vez de abrir la puerta de vidrio)
+    if (m.a < 0.02 && /crist|vidri|glass/i.test(m.n || '')) { const v = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, colorWrite: false, side: THREE.DoubleSide }); v.userData.vidrio = true; return v; }
+    if (m.a < 0.02) return new THREE.MeshBasicMaterial({ visible: false });   // (0.30.890) opacidad 0: en SketchUp no se ve
+    if (m.a < 0.999) { p.transparent = true; p.opacity = m.a; p.depthWrite = false; }
+    if (m.t) { const t = tl.load(m.t + '?v=' + CARGA);   /* (0.30.893) con ?v: no se queda la textura del avance de antes */ t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; p.map = t; p.color = new THREE.Color(0xffffff); }
+    // (0.30.890) imagen con transparencia: se respeta. Si es una luz (LED, resplandor), brilla sin sombra, como en SketchUp
+    if (m.al) { p.transparent = true; p.depthWrite = false; p.alphaTest = 0.01; }
+    if (m.al && /luz|led|glow|light|resplandor/i.test(m.n || '')) { p.blending = THREE.AdditiveBlending; return new THREE.MeshBasicMaterial(p); }
+    return new THREE.MeshLambertMaterial(p);
+  });
+}
+
+// ---------- armar: lo fijo se junta por material (rápido en el celular); lo que se mueve va por pieza ----------
+const NO_SE_TOCA = new THREE.MeshBasicMaterial({ visible: false });   // (0.30.906)
+const lineaMat = new THREE.LineBasicMaterial({ color: 0x3a3a3a, transparent: true, opacity: 0.55 });
+let mats, geos = [], pickMu = [];   // pickMu: por malla junta, [triángulo inicial, mueble]
+const movs = {};   // key -> { f, meta, piezas: [{obj, kf, rel}] }
+const kfDec = [];
+const frentes = [];   // (0.30.893) grupos de puertas y frentes
+function geoDe(k){
+  if (geos[k]) return geos[k];
+  const g = D.geos[k], mn = g.b.slice(0, 3), rg = g.b.slice(3, 6);
+  const p = desQ(g.p, mn, rg, 3) || new Float32Array(0), e = desQ(g.e, mn, rg, 3);
+  const u = g.u ? desQ(g.u, g.u.slice(2, 4), g.u.slice(4, 6), 2) : null;
+  const i = g.i[2] === 4 ? new Uint32Array(BIN, g.i[0], g.i[1]) : new Uint16Array(BIN, g.i[0], g.i[1]);
+  const r = { p, u, i, grupos: g.g, e };
+  geos[k] = r; return r;
+}
+function armar(){
+  mats = materiales();
+  // 1. fijo
+  const porMat = mats.map(() => ({ p: [], u: [], i: [], mu: [], n: 0 }));
+  const lin = []; const m4 = new THREE.Matrix4(), v = new THREE.Vector3();
+  D.nodos.forEach(nd => {
+    const g = geoDe(nd.g); m4.fromArray(nd.m);
+    g.grupos.forEach(([mi, ini, cant]) => {
+      const B = porMat[mi], mapa = new Map();
+      for (let t = ini; t < ini + cant; t++) {
+        const vi = g.i[t]; let nv = mapa.get(vi);
+        if (nv === undefined) { v.set(g.p[vi * 3], g.p[vi * 3 + 1], g.p[vi * 3 + 2]).applyMatrix4(m4); nv = B.n++; B.p.push(v.x, v.y, v.z); B.u.push(g.u ? g.u[vi * 2] : 0, g.u ? g.u[vi * 2 + 1] : 0); mapa.set(vi, nv); }
+        B.i.push(nv);
+      }
+      B.mu.push([(B.i.length / 3) - cant / 3, nd.mu]);
+    });
+    if (g.e) for (let k = 0; k < g.e.length; k += 3) { v.set(g.e[k], g.e[k + 1], g.e[k + 2]).applyMatrix4(m4); lin.push(v.x, v.y, v.z); }
+  });
+  porMat.forEach((B, mi) => {
+    if (!B.n) return;
+    const bg = new THREE.BufferGeometry();
+    bg.setAttribute('position', new THREE.Float32BufferAttribute(B.p, 3));
+    bg.setAttribute('uv', new THREE.Float32BufferAttribute(B.u, 2));
+    bg.setIndex(B.n > 65535 ? new THREE.Uint32BufferAttribute(B.i, 1) : new THREE.Uint16BufferAttribute(B.i, 1));
+    bg.computeVertexNormals();
+    // (0.30.906) vidrio que no se mueve (ventana, cancel, repisa de cristal): no recibe el toque, como antes; solo el
+    // de las puertas de vidrio lo recibe (si no, una ventana delante de los aéreos se quedaba con el toque)
+    const me = new THREE.Mesh(bg, mats[mi].userData.vidrio ? NO_SE_TOCA : mats[mi]); me.userData.mu = B.mu; raiz.add(me);
+  });
+  if (lin.length) { const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(lin, 3)); raiz.add(new THREE.LineSegments(lg, lineaMat)); }
+  // 2. lo que se mueve: una malla por pieza y material
+  D.kfs.forEach((kf, n) => {
+    const w = new THREE.Matrix4().fromArray(kf.w);
+    kfDec[n] = { w, k: kf.k.map(a => { const m = new THREE.Matrix4().fromArray(a), p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3(); m.decompose(p, q, s); return { p, q, s }; }) };
+  });
+  D.movil.forEach(nd => {
+    const g = geoDe(nd.g), grupo = new THREE.Group(); grupo.matrixAutoUpdate = false;
+    const bg = new THREE.BufferGeometry();
+    bg.setAttribute('position', new THREE.Float32BufferAttribute(g.p, 3));
+    if (g.u) bg.setAttribute("uv", new THREE.BufferAttribute(g.u, 2));
+    bg.setIndex(new THREE.BufferAttribute(g.i, 1)); bg.computeVertexNormals();
+    g.grupos.forEach(([mi, ini, cant]) => bg.addGroup(ini, cant, mi));
+    const me = new THREE.Mesh(bg, mats); me.userData.key = nd.key; me.userData.mu = nd.mu; grupo.add(me);
+    if (g.e) { const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.BufferAttribute(g.e, 3)); grupo.add(new THREE.LineSegments(lg, lineaMat)); }
+    raiz.add(grupo);
+    if (nd.fr) frentes.push(grupo);   // (0.30.893) puerta o frente: «Ver por dentro» la quita
+    const M = movs[nd.key] || (movs[nd.key] = { f: 0, meta: 0, piezas: [] });
+    M.piezas.push({ obj: grupo, kf: nd.kf, rel: new THREE.Matrix4().fromArray(nd.rel) });
+  });
+  Object.values(movs).forEach(M => colocar(M));
+}
+const _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _k = new THREE.Matrix4();
+function colocar(M){
+  M.piezas.forEach(pz => {
+    const K = kfDec[pz.kf], n = K.k.length - 1, x = Math.min(Math.max(M.f, 0), 1) * n, a = Math.min(Math.floor(x), n - 1), t = x - a;
+    _p.lerpVectors(K.k[a].p, K.k[a + 1].p, t); _q.slerpQuaternions(K.k[a].q, K.k[a + 1].q, t); _s.lerpVectors(K.k[a].s, K.k[a + 1].s, t);
+    _k.compose(_p, _q, _s);
+    pz.obj.matrix.copy(K.w).multiply(_k).multiply(pz.rel); pz.obj.matrixWorldNeedsUpdate = true;
+  });
+}
+function alternar(key, abrir){
+  const M = movs[key]; if (!M) return;
+  const ab = abrir === undefined ? M.meta < 0.5 : abrir;
+  M.meta = ab ? 1 : 0;
+  const pa = D.movs[key] && D.movs[key].padre;
+  if (ab && pa && movs[pa]) movs[pa].meta = 1;   // cajón interior: abre también su cajón
+  if (!ab) Object.keys(D.movs).forEach(k => { if (D.movs[k].padre === key && movs[k]) movs[k].meta = 0; });
+}
+
+// ---------- cámara ----------
+let inicio;
+function encuadrar(){
+  const bb = new THREE.Box3().setFromObject(raiz), c = bb.getCenter(new THREE.Vector3()), sz = bb.getSize(new THREE.Vector3());
+  const r = Math.max(sz.x, sz.z, sz.y * 1.4) * 0.85 + 0.5;
+  inicio = { t: c.clone(), p: new THREE.Vector3(c.x + r * 0.55, c.y + r * 0.6, c.z + r * 0.9) };
+  irInicio();
+}
+function irInicio(){ camera.position.copy(inicio.p); controls.target.copy(inicio.t); controls.update(); }
+
+// ---------- etiquetas ----------
+const etiquetas = [];
+function etiqueta(pos, html, cls){ const el = document.createElement('div'); el.className = 'et ' + (cls || ''); el.innerHTML = html; el.style.display = 'none'; document.body.appendChild(el); const e = { el, pos, on: false }; etiquetas.push(e); return e; }
+const aMundo = a => new THREE.Vector3(a[0], a[1], a[2]).multiplyScalar(PULG).applyAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
+let medOn = false;
+function etiquetasMedidas(){
+  (D.muros || []).forEach(w => { const p = aMundo(w.c); p.y += 0.12; etiqueta(p, 'Muro · largo ' + fmtCm(w.L) + ' · alto ' + fmtCm(w.al)).grupo = 'med'; });
+  (D.muebles || []).forEach(m => { const p = aMundo(m.c); p.y += 0.04; etiqueta(p, (m.l ? m.l + ' · ' : '') + fmtNum(m.an) + ' × ' + fmtNum(m.al) + ' × ' + fmtNum(m.fo) + (US ? '' : ' cm'), 'mu').grupo = 'med'; });
+}
+// (0.30.907) modo «Líneas»: las orillas de todo en oscuro y las líneas del alzado (zoclo, cubierta, aéreos…) en
+// cada fila de muebles (por delante de sus frentes), con su nombre y altura en una punta de la fila
+let linOn = false;
+const grupoLin = new THREE.Group(); grupoLin.visible = false; raiz.add(grupoLin);
+function lineasAlzado(){
+  const L = D.lineas || [];
+  if (!L.length) return;
+  const mat = new THREE.LineBasicMaterial({ color: 0x00a040 });
+  const matAtras = new THREE.LineBasicMaterial({ color: 0x00a040, transparent: true, opacity: 0.5 });
+  // filas: muebles con el mismo frente (misma dirección) y la espalda en la misma línea (±30"); el frente del mueble
+  // es su y menor y la espalda su y mayor (como en Calc). Cada línea va por delante de los muebles que llegan a su
+  // altura (cruza sus puertas y cajones: se ve si se alinean) y, más tenue, en la pared de punta a punta
+  const filas = [], M = new THREE.Matrix4(), v = new THREE.Vector3();
+  (D.muebles || []).forEach(m => {
+    if (!m.t || !m.bx) return;
+    M.fromArray(m.t); const b = m.bx;
+    const o = new THREE.Vector3(0, 0, 0).applyMatrix4(M);
+    const ax = new THREE.Vector3(1, 0, 0).applyMatrix4(M).sub(o); ax.z = 0;
+    const ny = new THREE.Vector3(0, 1, 0).applyMatrix4(M).sub(o); ny.z = 0;
+    if (ax.lengthSq() < 1e-9 || ny.lengthSq() < 1e-9) return;
+    ax.normalize(); ny.normalize();
+    let s0 = Infinity, s1 = -Infinity, d = -Infinity, fr = Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const x of [b[0], b[3]]) for (const y of [b[1], b[4]]) for (const z of [b[2], b[5]]) {
+      v.set(x, y, z).applyMatrix4(M); const s = v.x * ax.x + v.y * ax.y, t = v.x * ny.x + v.y * ny.y;
+      s0 = Math.min(s0, s); s1 = Math.max(s1, s); d = Math.max(d, t); fr = Math.min(fr, t); z0 = Math.min(z0, v.z); z1 = Math.max(z1, v.z);
+    }
+    let f = filas.find(f => f.ax.dot(ax) > 0.995 && Math.abs(f.d - d) < 30);
+    if (!f) filas.push(f = { ax, ny, d, s0, s1, z1, mus: [] });
+    else { f.d = Math.max(f.d, d); f.s0 = Math.min(f.s0, s0); f.s1 = Math.max(f.s1, s1); f.z1 = Math.max(f.z1, z1); }
+    f.mus.push({ fr, z0, z1, s0, s1 });
+  });
+  filas.forEach(f => {
+    L.forEach(([nm, cm]) => {
+      const z = cm / 2.54; if (z > f.z1 + 1) return;   // solo hasta lo más alto de esa fila
+      const P = (s, t) => new THREE.Vector3(f.ax.x * s + f.ny.x * t, f.ax.y * s + f.ny.y * t, z);
+      const seg = (s0, s1, t, m) => grupoLin.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([P(s0, t), P(s1, t)]), m));
+      seg(f.s0 - 3, f.s1 + 3, f.d + 0.3, matAtras);   // en la pared, de punta a punta de la fila
+      // y por delante de cada mueble que llega a esa altura (cruza sus puertas y cajones)
+      const ahi = f.mus.filter(m => z >= m.z0 - 4 && z <= m.z1 + 1);
+      ahi.forEach(m => seg(m.s0, m.s1, m.fr - 0.4, mat));
+      const ini = ahi.length ? Math.min(...ahi.map(m => m.s0)) : f.s0;
+      const p = P(ini - 2, ahi.length ? ahi.find(m => m.s0 === ini).fr - 0.4 : f.d + 0.3).multiplyScalar(PULG).applyAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
+      etiqueta(p, esc(nm) + ' · ' + fmtCm(cm), 'li').grupo = 'lin';
+    });
+  });
+}
+function verLineas(on){
+  linOn = on; grupoLin.visible = on;
+  lineaMat.color.set(on || instOn ? 0x111111 : 0x3a3a3a); lineaMat.opacity = on ? 1 : instOn ? 0.8 : 0.55;   // (0.30.912) con la capa Instalaciones siguen oscuras
+}
+// (0.30.911) modo «Instalaciones»: las tomas de los muros (contactos, agua, drenaje, gas, ducto…) con el símbolo de
+// las láminas, su nombre, altura y distancia desde la esquina; los muebles casi transparentes (se ven sus orillas)
+// para que se vean las tomas que quedan detrás. En la isla, las salidas del piso y del techo de las propuestas.
+let instOn = false;
+const grupoInst = new THREE.Group(); grupoInst.visible = false; raiz.add(grupoInst);
+const CI = { placa: '#ffffff', tinta: '#1f2328', fria: '#2a6fdc', caliente: '#d8302b', dren: '#a3a39e', drenBoca: '#3a3a3a', gas: '#f2c417', gasLlave: '#c8302b' };
+function simboloInst(ctx, tipo, x, y, tam, extra){
+  const ln = (a, b, c2, e) => { ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(c2, e); ctx.stroke(); };
+  ctx.save(); const lw = Math.max(1.5, tam / 14);
+  if (tipo === 'contacto' || tipo === 'apagador') {
+    const h = tam, w = tam * 0.61; ctx.fillStyle = CI.placa; ctx.strokeStyle = CI.tinta; ctx.lineWidth = lw;
+    ctx.beginPath(); ctx.rect(x - w / 2, y - h / 2, w, h); ctx.fill(); ctx.stroke(); ctx.fillStyle = CI.tinta;
+    if (tipo === 'contacto') ((extra && extra.doble === false) ? [0] : [-h * 0.22, h * 0.22]).forEach(dy => {
+      ctx.fillRect(x - w * 0.18 - lw, y + dy - h * 0.09, lw * 1.6, h * 0.13); ctx.fillRect(x + w * 0.18 - lw * 0.6, y + dy - h * 0.09, lw * 1.6, h * 0.13); ctx.fillRect(x - lw, y + dy + h * 0.07, lw * 2, lw * 1.3); });
+    else ctx.fillRect(x - w * 0.14, y - h * 0.15, w * 0.28, h * 0.3);
+  } else if (tipo === 'agua_fria' || tipo === 'agua_caliente') {
+    ctx.fillStyle = tipo === 'agua_fria' ? CI.fria : CI.caliente; ctx.beginPath(); ctx.arc(x, y, tam / 2, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = lw; ctx.beginPath(); ctx.arc(x, y, tam / 4, 0, Math.PI * 2); ctx.stroke();
+  } else if (tipo === 'drenaje') {
+    ctx.fillStyle = CI.dren; ctx.strokeStyle = CI.tinta; ctx.lineWidth = lw; ctx.beginPath(); ctx.arc(x, y, tam / 2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = CI.drenBoca; ctx.beginPath(); ctx.arc(x, y, tam * 0.3, 0, Math.PI * 2); ctx.fill();
+  } else if (tipo === 'gas') {
+    ctx.fillStyle = CI.gas; ctx.strokeStyle = CI.tinta; ctx.lineWidth = lw; ctx.beginPath(); ctx.arc(x, y, tam / 2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = CI.gasLlave; ctx.fillRect(x - tam * 0.38, y - tam * 0.09, tam * 0.76, tam * 0.18);
+  } else if (tipo === 'fregadero') {
+    const r = tam * 0.28; simboloInst(ctx, 'agua_caliente', x - tam * 0.36, y - tam * 0.2, r * 2); simboloInst(ctx, 'agua_fria', x + tam * 0.36, y - tam * 0.2, r * 2); simboloInst(ctx, 'drenaje', x, y + tam * 0.25, r * 2.2);
+  } else if (tipo === 'centro_carga') {
+    const cw = tam * 0.75, ch = tam; ctx.fillStyle = '#969aa0'; ctx.strokeStyle = CI.tinta; ctx.lineWidth = lw;
+    ctx.beginPath(); ctx.rect(x - cw / 2, y - ch / 2, cw, ch); ctx.fill(); ctx.stroke();
+    const k = Math.min(cw, ch) * 0.32; ctx.fillStyle = '#f5c814'; ctx.beginPath();
+    [[0.2, -1], [-0.5, 0.1], [0.05, 0.1], [-0.25, 1], [0.55, -0.2], [0, -0.2]].forEach((q, i) => { if (i) ctx.lineTo(x + q[0] * k, y + q[1] * k); else ctx.moveTo(x + q[0] * k, y + q[1] * k); });
+    ctx.closePath(); ctx.fill();
+  } else if (tipo === 'ducto') {
+    const rd = tam / 2; ctx.fillStyle = '#b9bdc2'; ctx.strokeStyle = CI.tinta; ctx.lineWidth = lw; ctx.beginPath(); ctx.arc(x, y, rd, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#3a3a3a'; ctx.beginPath(); ctx.arc(x, y, rd * 0.72, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = lw; ln(x - rd * 0.4, y + rd * 0.25, x, y - rd * 0.35); ln(x, y - rd * 0.35, x + rd * 0.4, y + rd * 0.25);
+  } else if (tipo === 'lampara') {
+    ctx.fillStyle = '#ffc800'; ctx.strokeStyle = CI.tinta; ctx.lineWidth = lw; ctx.beginPath(); ctx.arc(x, y, tam / 2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ln(x - tam * 0.32, y - tam * 0.32, x + tam * 0.32, y + tam * 0.32); ln(x - tam * 0.32, y + tam * 0.32, x + tam * 0.32, y - tam * 0.32);
+  }
+  ctx.restore();
+}
+const texInst = {};
+function texturaInst(tipo, doble){
+  const k = tipo + (doble ? '' : '1'); if (texInst[k]) return texInst[k];
+  const cv = document.createElement('canvas'); cv.width = cv.height = 128; const cx = cv.getContext('2d');
+  simboloInst(cx, tipo, 64, 64, tipo === 'fregadero' ? 120 : 104, { doble: !!doble });
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return texInst[k] = t;
+}
+// tamaño del símbolo en pulgadas (se ve en el celular sin acercarse mucho)
+const TAM_INST = { contacto: 5, apagador: 5, fregadero: 10, agua_fria: 4, agua_caliente: 4, drenaje: 4.5, gas: 4.5, centro_carga: 8, ducto: 6, lampara: 7 };
+function instalaciones(){
+  const L = D.instalaciones || [];
+  if (!L.length) return false;
+  const arriba = new THREE.Vector3(0, 0, 1), r = new THREE.Vector3(), m = new THREE.Matrix4();
+  L.forEach(it => {
+    const tam = TAM_INST[it.t] || 4.5;
+    const mat = new THREE.MeshBasicMaterial({ map: texturaInst(it.t, it.doble !== 0), transparent: true, depthTest: false, depthWrite: false });
+    const me = new THREE.Mesh(new THREE.PlaneGeometry(tam, tam), mat); me.renderOrder = 10;
+    // de frente a la cocina (muro), hacia arriba (piso) o hacia abajo (techo)
+    const n = it.nv ? new THREE.Vector3(it.nv[0], it.nv[1], 0).normalize() : new THREE.Vector3(0, 0, it.mu === 'techo' ? -1 : 1);
+    const up = it.nv ? arriba : new THREE.Vector3(0, 1, 0);
+    r.crossVectors(up, n).normalize(); m.makeBasis(r, up.clone(), n); me.quaternion.setFromRotationMatrix(m);
+    // el fregadero: el símbolo entre las tomas y el drenaje
+    const z = it.t === 'fregadero' && it.dren ? it.p[2] - (it.al - it.dren) / 2.54 / 2 : it.p[2];
+    me.position.set(it.p[0], it.p[1], z); grupoInst.add(me);
+    const de = it.dist !== undefined ? '<br><small>a ' + fmtCm(it.dist) + ' de la esquina ' + (it.de === 'der' ? 'derecha' : 'izquierda') + '</small>' : '';
+    const alt = it.t === 'fregadero' && it.dren ? 'tomas ' + fmtCm(it.al) + ' · drenaje ' + fmtCm(it.dren) : it.mu === 'techo' ? 'en el techo' : it.mu === 'piso' ? 'por el piso' : fmtCm(it.al) + ' del piso';
+    const p = new THREE.Vector3(it.p[0], it.p[1], z + tam * 0.6).multiplyScalar(PULG).applyAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
+    const e = etiqueta(p, esc(it.nm) + (it.pr ? ' <small>(propuesta)</small>' : '') + '<br>' + alt + de, 'in');
+    e.grupo = 'inst';
+    if (it.nv) e.n = new THREE.Vector3(it.nv[0], it.nv[1], 0).applyAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);   // del otro lado del muro no se ve
+  });
+  return true;
+}
+function verInst(on){
+  instOn = on; grupoInst.visible = on;
+  // los muebles (y los muros) casi transparentes, con sus orillas oscuras
+  (mats || []).forEach(mt => {
+    const u = mt.userData; if (on && !u.orig) u.orig = { t: mt.transparent, o: mt.opacity, d: mt.depthWrite };
+    if (!u.orig) return;
+    if (on) { mt.transparent = true; mt.opacity = Math.min(u.orig.o, 0.13); mt.depthWrite = false; }
+    else { mt.transparent = u.orig.t; mt.opacity = u.orig.o; mt.depthWrite = u.orig.d; }
+    mt.needsUpdate = true;
+  });
+  if (on) { lineaMat.color.set(0x111111); lineaMat.opacity = 0.8; } else if (!linOn) { lineaMat.color.set(0x3a3a3a); lineaMat.opacity = 0.55; }
+}
+// (0.30.912) capa «Muros»: en cada muro su nombre, largo y alto, y sus ventanas, puertas y vanos con su medida,
+// altura del piso y distancia a la esquina. Se ve solo desde el lado de la cocina (del otro lado se esconde)
+let murosOn = false;
+const grupoMuros = new THREE.Group(); grupoMuros.visible = false; raiz.add(grupoMuros);
+const murosLado = [];   // [{ g, p, n }] para esconder cada muro visto por detrás
+function capaMuros(){
+  const W = (D.muros || []).filter(w => w.o && w.xa && w.nv);
+  if (!W.length) return false;
+  const matCota = new THREE.LineBasicMaterial({ color: 0x1e64b4, depthTest: false });
+  const matHueco = new THREE.LineBasicMaterial({ color: 0xb5651d, depthTest: false });
+  const rx = new THREE.Vector3(1, 0, 0);
+  W.forEach(w => {
+    const g = new THREE.Group(); grupoMuros.add(g);
+    const L = w.L, hi = w.hi || w.al, hd = w.hd || w.al;
+    // punto del muro: x a lo largo (cm), z altura (cm), un poco hacia la cocina (pulgadas)
+    const P = (x, z) => new THREE.Vector3(w.o[0] + w.xa[0] * x / 2.54 + w.nv[0] * 0.6, w.o[1] + w.xa[1] * x / 2.54 + w.nv[1] * 0.6, w.o[2] + z / 2.54);
+    const linea = (pts, m) => { const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), m); l.renderOrder = 9; g.add(l); };
+    const cota = (a, b, tick) => { linea([a, b], matCota); [a, b].forEach(p => linea([p.clone().sub(tick), p.clone().add(tick)], matCota)); };
+    const nW = new THREE.Vector3(w.nv[0], w.nv[1], 0).applyAxisAngle(rx, -Math.PI / 2);
+    const et = (p, html, cls) => { const e = etiqueta(p.clone().multiplyScalar(PULG).applyAxisAngle(rx, -Math.PI / 2), html, cls); e.grupo = 'muros'; e.n = nW; return e; };
+    // largo: abajo del techo; alto: en la punta izquierda
+    const zt = Math.min(hi, hd) - 12, up = new THREE.Vector3(0, 0, 2), lado = new THREE.Vector3(w.xa[0] * 2, w.xa[1] * 2, 0);
+    cota(P(0, zt), P(L, zt), up);
+    et(P(L / 2, zt + 4), '<b>' + esc(w.nm) + '</b><br>largo ' + fmtCm(L) + ' · alto ' + (Math.abs(hd - hi) > 0.5 ? 'de ' + fmtCm(hi) + ' a ' + fmtCm(hd) : fmtCm(hi)), 'mw');
+    cota(P(10, 0), P(10, hi), lado);
+    // ventanas, puertas y vanos
+    (w.hu || []).forEach(([x0, x1, z0, z1, tp, de]) => {
+      linea([P(x0, z0), P(x1, z0), P(x1, z1), P(x0, z1), P(x0, z0)], matHueco);
+      const nom = tp === 'ventana' ? 'Ventana' : tp === 'puerta' ? 'Puerta' : 'Vano';
+      const dist = de === 'der' ? L - x1 : x0;
+      et(P((x0 + x1) / 2, (z0 + z1) / 2), nom + ' ' + fmtNum(x1 - x0) + ' × ' + fmtNum(z1 - z0) + (US ? '' : ' cm') +
+        '<br><small>' + (z0 > 0.5 ? 'a ' + fmtCm(z0) + ' del piso · ' : '') + 'a ' + fmtCm(dist) + ' de la esquina ' + (de === 'der' ? 'derecha' : 'izquierda') + '</small>', 'hw');
+    });
+    murosLado.push({ g, p: P(L / 2, hi / 2).multiplyScalar(PULG).applyAxisAngle(rx, -Math.PI / 2), n: nW });
+  });
+  return true;
+}
+function verMuros(on){ murosOn = on; grupoMuros.visible = on; }
+// botones de capas: cada una se prende y se apaga sola (no cambian lo que hace un toque)
+const CAPAS_VISOR = { muros: ['🧱 Muros', 'Nombre y medidas de cada muro, con sus ventanas y puertas', verMuros],
+  instalaciones: ['🔌 Instalaciones', 'Contactos, agua, drenaje y gas con su altura del piso. Los muebles se ven transparentes', verInst] };
+function armarCapas(hay){
+  const caja = $('capas'); let n = 0;
+  Object.keys(CAPAS_VISOR).forEach(k => {
+    if (!hay[k]) return;
+    const [txt, ay, fn] = CAPAS_VISOR[k], s = document.createElement('span');
+    s.textContent = txt; s.onclick = () => { const on = !s.classList.contains('on'); s.classList.toggle('on', on); fn(on); ayuda(on ? ay : txt.replace(/^\S+\s/, '') + ': apagada'); };
+    caja.appendChild(s); n++;
+  });
+  caja.hidden = !n;
+}
+const _v = new THREE.Vector3();
+function moverEtiquetas(){
+  const w = innerWidth, h = innerHeight;
+  if (murosOn) murosLado.forEach(m => m.g.visible = _v.copy(camera.position).sub(m.p).dot(m.n) > 0);   // (0.30.912) solo del lado de la cocina
+  etiquetas.forEach(e => {
+    const ver = e.grupo === 'med' ? medOn : e.grupo === 'lin' ? linOn : (e.grupo === 'inst' || e.grupo === 'muros') ? (e.grupo === 'inst' ? instOn : murosOn) && (!e.n || _v.copy(camera.position).sub(e.pos).dot(e.n) > 0) : e.on;
+    if (!ver) { e.el.style.display = 'none'; return; }
+    _v.copy(e.pos).project(camera);
+    if (_v.z > 1) { e.el.style.display = 'none'; return; }
+    e.el.style.display = ''; e.el.style.left = ((_v.x + 1) / 2 * w) + 'px'; e.el.style.top = ((1 - _v.y) / 2 * h) + 'px';
+  });
+}
+
+// ---------- tocar ----------
+const ray = new THREE.Raycaster(), ptr = new THREE.Vector2();
+let down = null, modoMedir = false, medA = null, medLinea = null, medEt = null;
+canvas.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY, t: performance.now() }; });
+canvas.addEventListener('pointerup', e => {
+  if (!down) return; const dx = e.clientX - down.x, dy = e.clientY - down.y; const corto = Math.hypot(dx, dy) < 8 && performance.now() - down.t < 600; down = null;
+  if (!corto) return;
+  ptr.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  ray.setFromCamera(ptr, camera);
+  // (0.30.893) lo escondido (puertas con «Ver por dentro») no se toca
+  const seVe = o => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
+  const hit = ray.intersectObjects(raiz.children, true).find(h => h.object.isMesh && h.object.material && seVe(h.object) && (!Array.isArray(h.object.material) || h.object.material[h.face.materialIndex]?.visible !== false) && h.object.material.visible !== false);
+  if (modoMedir) return medir(hit);
+  if (!hit) return cerrarTarjeta();
+  const ud = hit.object.userData;
+  // (0.30.904) el toque hace lo que diga el modo escogido abajo: «Abrir» abre y cierra puertas y cajones (también al
+  // pedir cambios); «Información» y «Medidas» escogen el mueble (aunque se toque su puerta) y sacan su tarjeta
+  let mu = -1;
+  if (typeof ud.mu === 'number') mu = ud.mu;
+  else if (Array.isArray(ud.mu)) { const t = hit.faceIndex; for (const [ini, m] of ud.mu) { if (ini <= t) mu = m; else break; } }
+  if (enCambios || modo === 'abrir' || modo === 'lineas') { if (ud.key) alternar(ud.key); return; }   // (0.30.907) en «Líneas» también abre
+  if (mu < 0) mu = muebleEn(hit.point);   // (0.30.902) cubierta o zoclo de la corrida: el mueble que está ahí
+  if (mu < 0) return cerrarTarjeta();
+  if (modo === 'medidas') tarjetaMedidas(mu); else tarjeta(mu);
+});
+// (0.30.902) la cubierta y el zoclo no son parte del mueble (van con la corrida): se busca el mueble cuya caja queda
+// justo debajo de ese punto (cubierta) o junto a él (zoclo, cantos de la cubierta). Medidas en pulgadas, como SketchUp
+const _inv = new THREE.Matrix4(), _pl = new THREE.Vector3();
+function muebleEn(pMundo){
+  if (!D.muebles) return -1;
+  const pr = raiz.worldToLocal(pMundo.clone());
+  let mejor = -1, dist = Infinity;
+  D.muebles.forEach((m, i) => {
+    if (!m.t || !m.bx) return;
+    _inv.fromArray(m.t).invert(); _pl.copy(pr).applyMatrix4(_inv);
+    const [x0, y0, z0, x1, y1, z1] = m.bx, h = 2;   // 2" de holgura (la cubierta sale un poco del mueble)
+    if (_pl.x < x0 - h || _pl.x > x1 + h || _pl.y < y0 - 4 || _pl.y > y1 + 4) return;
+    if (_pl.z < z0 - 6 || _pl.z > z1 + 10) return;   // arriba 10": cubierta, tarja o parrilla encima; abajo 6": el zoclo
+    const d = _pl.z > z1 ? _pl.z - z1 : (_pl.z < z0 ? z0 - _pl.z : 0);
+    if (d < dist) { dist = d; mejor = i; }
+  });
+  return mejor;
+}
+// (0.30.897) tarjeta del mueble: qué es, medidas, colores, qué tiene y sus herrajes; el mueble se resalta
+const esc = s => String(s).replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' })[c]);
+let muSel = -1, marco = null;
+function resaltar(mi){
+  if (marco) { raiz.remove(marco); marco.children.forEach(o => o.geometry && o.geometry.dispose()); marco = null; }
+  const m = D.muebles[mi]; if (!m || !m.t || !m.bx) return;
+  const b = new THREE.Box3(new THREE.Vector3(m.bx[0], m.bx[1], m.bx[2]), new THREE.Vector3(m.bx[3], m.bx[4], m.bx[5]));
+  const h = new THREE.Box3Helper(b.expandByScalar(0.3), 0x1e64b4); h.material.depthTest = false; h.material.transparent = true; h.renderOrder = 8;
+  marco = new THREE.Group(); marco.matrixAutoUpdate = false; marco.matrix.fromArray(m.t); marco.add(h); raiz.add(marco);
+}
+function tarjeta(mi){
+  const m = D.muebles[mi]; muSel = mi; resaltar(mi);
+  const fila = (t, v) => '<div class="dt"><span>' + t + '</span>' + v + '</div>';
+  let h = '<b class="l">' + esc(m.l || '') + '</b><b>' + esc(m.n || 'Mueble') + '</b>' +
+    '<div class="med">' + fmtCm(m.an) + ' de ancho · ' + fmtCm(m.al) + ' de alto · ' + fmtCm(m.fo) + ' de fondo</div>';
+  if (m.ce) h += fila('Color', esc(m.ce) + (m.ci ? ' · por dentro ' + esc(m.ci) : ''));
+  else if (D.maqueta) h += fila('Color', 'en blanco: los colores van en el avance de Colores');
+  if (m.tn) h += fila('Tiene', m.tn.map(esc).join(' · '));
+  if (m.he) h += fila('Herrajes', m.he.map(esc).join(' · '));
+  h += '<div class="nota">Medidas por fuera del mueble. La letra es la misma de tus láminas.</div>';
+  // (0.30.905) sin «Pedir un cambio en este mueble»: los cambios van por WhatsApp con capturas
+  $('tTxt').innerHTML = h;
+  $('tarjeta').style.bottom = ($('botones').offsetHeight + 6) + 'px'; $('tarjeta').style.display = 'block';   // (0.30.905) arriba de los botones, sin taparlos
+}
+// (0.30.904) modo «Medidas»: la tarjeta solo con las medidas, grandes
+function tarjetaMedidas(mi){
+  const m = D.muebles[mi]; muSel = mi; resaltar(mi);
+  const c = (t, v) => '<div>' + t + '<b>' + fmtCm(v) + '</b></div>';
+  $('tTxt').innerHTML = '<b class="l">' + esc(m.l || '') + '</b><b>' + esc(m.n || 'Mueble') + '</b>' +
+    '<div class="gran">' + c('Ancho', m.an) + c('Alto', m.al) + c('Fondo', m.fo) + '</div>' +
+    '<div class="nota">Medidas por fuera del mueble. Para ver cómo se alinean los muebles, escoge «Líneas».</div>';
+  $('tarjeta').style.bottom = ($('botones').offsetHeight + 6) + 'px'; $('tarjeta').style.display = 'block';   // (0.30.905) arriba de los botones, sin taparlos
+}
+window.cerrarTarjeta = () => { $('tarjeta').style.display = 'none'; muSel = -1; resaltar(-1); };
+const nomMueble = mi => { const m = D.muebles[mi]; return m ? 'Mueble ' + (m.l ? m.l + ' (' + (m.n || 'mueble') + ')' : (m.n || '')) : ''; };
+function medir(hit){
+  if (!hit) return;
+  const p = hit.point.clone();
+  if (!medA || medLinea) {
+    if (medLinea) { scene.remove(medLinea); medLinea = null; }
+    if (medEt) { medEt.on = false; }
+    medA = p; ayuda('Ahora toca el segundo punto'); return;
+  }
+  const g = new THREE.BufferGeometry().setFromPoints([medA, p]);
+  medLinea = new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0xc62828, depthTest: false })); medLinea.renderOrder = 9; scene.add(medLinea);
+  const cm = medA.distanceTo(p) * 100;
+  if (!medEt) medEt = etiqueta(new THREE.Vector3(), '', 'md');
+  medEt.pos.copy(medA).add(p).multiplyScalar(0.5); medEt.el.innerHTML = fmtCm(cm); medEt.on = true;
+  ayuda('Toca otro punto para medir de nuevo');
+}
+let tAyuda;
+function ayuda(t){ const a = $('ayuda'); a.textContent = t; a.style.opacity = 1; clearTimeout(tAyuda); tAyuda = setTimeout(() => a.style.opacity = 0, 4000); }
+
+// ---------- botones ----------
+// (0.30.893) «Ver por dentro»: quita puertas y frentes (como las láminas de interiores); otra vez, los regresa
+let porDentro = false;
+$('bDentro').onclick = () => { porDentro = !porDentro; frentes.forEach(g => g.visible = !porDentro);
+  $('bDentro').textContent = porDentro ? 'Con puertas' : 'Ver por dentro'; $('bDentro').classList.toggle('on', porDentro);
+  ayuda(porDentro ? 'Sin puertas ni frentes: así se ve por dentro. Toca un cajón para sacarlo' : 'Con puertas y frentes'); };
+// (0.30.904) modos del toque (reemplazan a los botones «Medidas» y «Medir»)
+let modo = 'abrir';
+const AYUDA_MODO = { abrir: 'Toca una puerta o un cajón para abrirlo o cerrarlo',
+  info: 'Toca un mueble para ver su información: color, qué tiene y sus herrajes',
+  medidas: 'Toca un mueble para ver sus medidas. Arriba de cada mueble y muro también salen',
+  lineas: 'Orillas de los muebles y líneas de altura en los muros. Un toque abre o cierra puertas y cajones' };   // (0.30.907) en lugar de «Medir»
+function ponerModo(m){
+  modo = m; modoMedir = m === 'medir'; medOn = m === 'medidas'; medA = null; verLineas(m === 'lineas');
+  if (medLinea) { scene.remove(medLinea); medLinea = null; } if (medEt) medEt.on = false;
+  document.querySelectorAll('#modos span').forEach(s => s.classList.toggle('on', s.dataset.m === m));
+  cerrarTarjeta(); ayuda(AYUDA_MODO[m]);
+}
+document.querySelectorAll('#modos span').forEach(s => s.onclick = () => ponerModo(s.dataset.m));
+$('bVista').onclick = irInicio;
+
+// ---------- (0.30.894) autorizar y pedir cambios (todo va por WhatsApp: la página no tiene servidor) ----------
+const nomAvance = () => (D && D.avance ? '«' + D.avance + '»' : '') + (D && D.fecha ? ' del ' + $('avance').textContent.split('·')[1]?.trim() : '');
+const linkWa = txt => 'https://wa.me/' + D.wa + '?text=' + encodeURIComponent(txt);
+$('bAutorizar').onclick = () => {
+  if (!confirm('¿Autorizas el avance ' + nomAvance() + ' de tu cocina, tal como se ve hasta ahora?')) return;
+  location.href = linkWa('He autorizado el avance ' + nomAvance() + ' hasta ahora. ' + location.href.split('?')[0]);
+};
+const vistas = [];   // [{ blob, nota }]
+let trazos = [], trazo = null, fotoVista = null;
+const cL = $('cLienzo'), cx = cL.getContext('2d');
+let enCambios = false, muCambio = -1;
+function modoCambios(on, mi){
+  enCambios = on; muCambio = on && mi !== undefined ? mi : -1;
+  // (0.30.897) pidiendo cambios no se mide: un toque abre puertas y cajones (0.30.904: se pone el modo «Abrir»)
+  if (on && modo !== 'abrir') ponerModo('abrir');
+  $('cBarra').style.display = on ? 'block' : 'none'; $('botones').style.display = on ? 'none' : 'flex'; cerrarTarjeta();
+  if (on) { pasoEnvio(0); contarVistas(); }
+}
+function contarVistas(){
+  $('cEnviar').textContent = vistas.length ? 'Enviar (' + vistas.length + ')' : 'Enviar';
+  $('cEnviar').style.display = vistas.length ? '' : 'none';
+  const que = muCambio >= 0 ? ' en el <b>' + esc(nomMueble(muCambio)) + '</b>' : '';
+  $('cTxt').innerHTML = vistas.length ? 'Llevas ' + vistas.length + ' vista' + (vistas.length > 1 ? 's' : '') + '. Marca otra o pica <b>Enviar</b>.'
+                                      : 'Muévete hasta lo que quieres cambiar' + que + ' (toca puertas y cajones para abrirlos) y pica <b>Marcar esta vista</b>.';
+}
+$('bCambios').onclick = () => modoCambios(true);
+window.cambioMueble = () => modoCambios(true, muSel);
+$('cSalir').onclick = () => { if (vistas.length && !confirm('¿Salir sin enviar? Se pierden las vistas marcadas.')) return; vistas.length = 0; modoCambios(false); };
+$('cMarcar').onclick = () => {
+  // la foto: se dibuja y se copia en el mismo momento (sin eso el lienzo de WebGL sale vacío)
+  controls.update(); renderer.render(scene, camera);
+  fotoVista = new Image(); fotoVista.onload = () => abrirEditor(); fotoVista.src = renderer.domElement.toDataURL('image/jpeg', 0.9);
+};
+function abrirEditor(){
+  cL.width = fotoVista.width; cL.height = fotoVista.height; trazos = []; $('cNota').value = muCambio >= 0 ? nomMueble(muCambio) + ': ' : '';
+  $('cEditor').style.display = 'flex'; pintar();
+}
+function pintar(){
+  cx.drawImage(fotoVista, 0, 0);
+  cx.lineCap = cx.lineJoin = 'round'; cx.strokeStyle = '#e53935'; cx.lineWidth = Math.max(4, cL.width / 160);
+  trazos.forEach(t => { cx.beginPath(); t.forEach(([x, y], i) => i ? cx.lineTo(x, y) : cx.moveTo(x, y)); if (t.length === 1) cx.lineTo(t[0][0] + 0.1, t[0][1]); cx.stroke(); });
+}
+const enLienzo = e => { const r = cL.getBoundingClientRect(); return [(e.clientX - r.left) * cL.width / r.width, (e.clientY - r.top) * cL.height / r.height]; };
+cL.addEventListener('pointerdown', e => { cL.setPointerCapture(e.pointerId); trazo = [enLienzo(e)]; trazos.push(trazo); pintar(); });
+cL.addEventListener('pointermove', e => { if (!trazo) return; trazo.push(enLienzo(e)); pintar(); });
+cL.addEventListener('pointerup', () => { trazo = null; });
+cL.addEventListener('pointercancel', () => { trazo = null; });
+$('cDeshacer').onclick = () => { trazos.pop(); pintar(); };
+$('cDescartar').onclick = () => { $('cEditor').style.display = 'none'; };
+// la nota va escrita abajo de la imagen, para que viaje con ella
+function conNota(nota, n){
+  const W = cL.width, f = Math.max(22, Math.round(W / 38)), lineas = [];
+  const out = document.createElement('canvas'), o = out.getContext('2d');
+  o.font = '600 ' + f + 'px Segoe UI, Roboto, Arial, sans-serif';
+  const texto = 'Cambio ' + n + (nota ? ': ' + nota : '');
+  texto.split('\n').forEach(par => { let l = ''; par.split(' ').forEach(p => { const t = l ? l + ' ' + p : p; if (o.measureText(t).width > W - f * 2 && l) { lineas.push(l); l = p; } else l = t; }); lineas.push(l); });
+  const alto = Math.round(lineas.length * f * 1.35 + f * 1.2);
+  out.width = W; out.height = cL.height + alto;
+  o.fillStyle = '#fff'; o.fillRect(0, 0, W, out.height); o.drawImage(cL, 0, 0);
+  o.fillStyle = '#c62828'; o.fillRect(0, cL.height, W, Math.max(4, f / 6));
+  o.fillStyle = '#1f2328'; o.font = '600 ' + f + 'px Segoe UI, Roboto, Arial, sans-serif'; o.textBaseline = 'top';
+  lineas.forEach((l, i) => o.fillText(l, f, cL.height + f * 0.7 + i * f * 1.35));
+  return out;
+}
+$('cGuardar').onclick = () => {
+  const nota = $('cNota').value.trim();
+  if (!nota && !trazos.length) { alert('Dibuja o escribe qué quieres cambiar.'); return; }
+  conNota(nota, vistas.length + 1).toBlob(b => { vistas.push({ blob: b, nota }); $('cEditor').style.display = 'none'; contarVistas(); }, 'image/jpeg', 0.85);
+};
+// (0.30.899) un solo botón: se comparten juntas la lista y las imágenes con lo que dibujó el cliente. El cliente
+// escoge WhatsApp y la conversación (una página no puede mandar imágenes directo a un número). Sin compartir
+// archivos (computadora): se guardan las imágenes y se abre WhatsApp en el número del proyecto con la lista
+const txtCambios = () => 'Pido cambios en el avance ' + nomAvance() + ':\n' + vistas.map((v, i) => (i + 1) + '. ' + (v.nota || '(lo marqué en la imagen ' + (i + 1) + ')')).join('\n') +
+              '\n' + location.href.split('?')[0];
+function pasoEnvio(n){
+  $('cNormal').style.display = n ? 'none' : ''; $('cPasos').style.display = n ? '' : 'none';
+  if (n) $('cPasosTxt').innerHTML = 'Se abre el menú para compartir: escoge <b>WhatsApp</b> y la <b>conversación donde te mandamos este link</b>. Ahí van ' +
+    (vistas.length > 1 ? 'tus ' + vistas.length + ' imágenes' : 'tu imagen') + ' con lo que escribiste.';
+}
+$('cEnviar').onclick = () => pasoEnvio(1);
+$('cCompartir').onclick = async () => {
+  const txt = txtCambios();
+  const files = vistas.map((v, i) => new File([v.blob], 'cambio ' + (i + 1) + '.jpg', { type: 'image/jpeg' }));
+  if (navigator.canShare && navigator.canShare({ files, text: txt })) {
+    try { await navigator.share({ files, text: txt }); } catch (e) { if (e.name === 'AbortError') return; }
+    vistas.length = 0; modoCambios(false); ayuda('Listo: tus cambios van en WhatsApp');
+    return;
+  }
+  files.forEach(f => { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); });
+  alert('Se guardaron ' + files.length + ' imagen' + (files.length > 1 ? 'es' : '') + ' en tu dispositivo. Ahora se abre WhatsApp con la lista: adjunta ahí las imágenes.');
+  vistas.length = 0; modoCambios(false);
+  location.href = linkWa(txt);
+};
+$('cAtras').onclick = () => pasoEnvio(0);
+
+// ---------- ciclo ----------
+let ant = performance.now();
+function ciclo(t){
+  const dt = Math.min((t - ant) / 1000, 0.1); ant = t;
+  Object.values(movs).forEach(M => { if (M.f !== M.meta) { const s = Math.sign(M.meta - M.f); M.f = s > 0 ? Math.min(M.meta, M.f + dt / 0.7) : Math.max(M.meta, M.f - dt / 0.7); colocar(M); } });
+  controls.update(); renderer.render(scene, camera); moverEtiquetas();
+  requestAnimationFrame(ciclo);
+}
+
+// ---------- cargar ----------
+// ?v=fecha para que el celular no se quede con el avance de antes guardado
+const pedirA = (u, como) => fetch(u + '?v=' + Date.now(), { cache: 'no-store' }).then(r => { if (!r.ok) throw new Error(r.status); return r[como](); });
+Promise.all([pedirA('modelo.json', 'json'), pedirA('modelo.bin', 'arrayBuffer')]).then(([d, bin]) => {
+  D = d; BIN = bin; US = !!d.us;
+  $('titulo').textContent = d.titulo || 'Tu cocina'; document.title = (d.titulo ? d.titulo + ' · ' : '') + 'Tu cocina en 3D';
+  // (0.30.893) qué avance es y cuándo se subió
+  if (d.avance) {
+    const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+    const f = (d.fecha || '').split('-'), fecha = f.length === 3 ? (+f[2]) + ' ' + MESES[+f[1] - 1] + ' ' + f[0] : '';
+    $('avance').innerHTML = 'Avance: <b>' + d.avance.replace(/[<>&]/g, '') + '</b>' + (fecha ? ' · ' + fecha : '') + (d.maqueta ? ' · en blanco, los colores van después' : '');
+  }
+  if (d.wa) $('bWa').href = 'https://wa.me/' + d.wa; else ['bWa', 'bAutorizar', 'bCambios'].forEach(k => $(k).style.display = 'none');
+  armar(); encuadrar(); etiquetasMedidas(); lineasAlzado();
+  armarCapas({ muros: capaMuros(), instalaciones: instalaciones() });   // (0.30.912)
+  if (!frentes.length) $('bDentro').style.display = 'none';
+  $('carga').style.display = 'none'; ayuda('Gira con un dedo · acerca con dos · abajo escoge qué hace un toque: Abrir, Información, Medidas o Líneas');
+  requestAnimationFrame(ciclo);
+}).catch(e => { $('cargaTxt').textContent = 'No se pudo cargar tu cocina (' + e.message + '). Revisa tu internet y vuelve a abrir el link.'; document.querySelector('#carga .r').style.display = 'none'; $('cargaEspera').style.display = 'none'; });
+</script>
+</body>
+</html>
