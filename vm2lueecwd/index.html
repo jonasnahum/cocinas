@@ -69,6 +69,19 @@
   .et.mw{border-color:#1e64b4;color:#1e64b4;text-align:center;line-height:1.25}   /* (0.30.912) capa Muros */
   .et.hw{border-color:#b5651d;color:#b5651d;text-align:center;font-size:11px;padding:2px 7px;line-height:1.25;transform:translate(-50%,-50%)}
   .et.hw small,.et.mw small{font-weight:600;color:#555}
+  .et.gu{border-color:#2e7d32;color:#2e7d32;text-align:center;font-size:11px;padding:2px 7px;line-height:1.25;transform:translate(-50%,-50%)}   /* (0.30.917) interiores */
+  .et.gu small{font-weight:600;color:#555}
+  .et.ba,.et.bh,.et.bm{border-color:#8d5524;color:#8d5524;text-align:center;font-size:11px;padding:2px 7px;line-height:1.25}   /* (0.30.918) barra de concreto */
+  .et.ba{transform:translate(-50%,-100%)} .et.bh{transform:translate(-50%,-50%)} .et.bm{transform:translate(-50%,0);font-size:10px;padding:1px 5px}
+  .et.bh small{font-weight:600;color:#555}
+  /* (0.30.919) manual de armado */
+  #armado{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);background:#fff;border-radius:16px;box-shadow:0 2px 10px rgba(0,0,0,.25);padding:10px 12px;z-index:5;width:min(440px,94%);text-align:center;font-size:13.5px;line-height:1.35}
+  #armado[hidden]{display:none}
+  #armado small{color:#555;font-weight:600}
+  #armado .aFila{display:flex;gap:6px;justify-content:center;margin-top:8px}
+  #armado .b:disabled{opacity:.35}
+  .et.ar{border-color:#e07000;color:#e07000;font-size:11px;padding:2px 6px;transform:translate(-50%,-50%)}
+  .et.ar small{color:#555}
   .et.li{border-color:#2e7d32;color:#2e7d32;transform:translate(0,-50%);font-size:11px;padding:2px 6px}   /* (0.30.907) líneas del alzado */
   #carga{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:#f3eee8;z-index:10;font-size:16px}
   #carga .r{width:46px;height:46px;border:5px solid #e3d6c6;border-top-color:#b5651d;border-radius:50%;animation:g 1s linear infinite}
@@ -84,6 +97,8 @@
 <div id="barra"><h1><small>EL COCINATOR · TU COCINA EN 3D</small><span id="titulo">Tu cocina</span><span id="avance"></span></h1></div>
 <div id="ayuda">Gira con un dedo · acerca con dos · abajo escoge qué hace un toque: Abrir, Información, Medidas o Líneas</div>
 <div id="tarjeta"><button class="x" onclick="cerrarTarjeta()">✕</button><div id="tTxt"></div></div>
+<!-- (0.30.919) manual de armado de un mueble: paso por paso -->
+<div id="armado" hidden><div id="aTxt"></div><div class="aFila"><button class="b chico" id="aAnt">◀ Anterior</button><button class="b chico" id="aOtra" title="Otra vez">↻</button><button class="b chico ok" id="aSig">Siguiente ▶</button><button class="b chico" id="aSalir">✕ Salir</button></div></div>
 <div id="botones">
   <!-- (0.30.904) qué hace un toque: abrir puertas, ver la información del mueble, sus medidas o medir entre dos puntos -->
   <!-- (0.30.912) capas que se prenden y se apagan; las que no se subieron no salen -->
@@ -459,7 +474,10 @@ function verMuros(on){ murosOn = on; grupoMuros.visible = on; }
 // botones de capas: cada una se prende y se apaga sola (no cambian lo que hace un toque)
 const CAPAS_VISOR = { muros: ['🧱 Muros', 'Nombre y medidas de cada muro, con sus ventanas y puertas', verMuros],
   instalaciones: ['🔌 Instalaciones', 'Contactos, agua, drenaje y gas con su altura del piso. Los muebles se ven transparentes', verInst],
-  escenas: ['📷 Escenas', 'Toca una escena: la cocina como en las fotos de avance (cerrada y abierta)', verEscenas] };   // (0.30.916)
+  escenas: ['📷 Escenas', 'Toca una escena: la cocina como en las fotos de avance (cerrada y abierta)', verEscenas],   // (0.30.916)
+  interiores: ['🍽️ Interiores', 'Sin puertas: acércate a un mueble para ver qué se guarda y la medida libre (ancho × fondo × alto)', verInteriores],   // (0.30.917)
+  barra: ['🏗️ Barra', 'Barra de concreto: las medidas para el albañil (largo, alto, muros, huecos y recortes)', verBarra],   // (0.30.918)
+  armado: ['🔧 Armado', 'Toca un mueble para ver cómo se arma, paso por paso', verArmado] };   // (0.30.919)
 function armarCapas(hay){
   const caja = $('capas'); let n = 0;
   Object.keys(CAPAS_VISOR).forEach(k => {
@@ -496,6 +514,145 @@ function irEscena(s, b){
   vuelo = { t: performance.now(), p0: camera.position.clone(), p1: aMundo(s.e), o0: controls.target.clone(), o1: aMundo(s.t), f0: camera.fov, f1: fov };
   ayuda(s.n + ': como en las fotos de avance');
 }
+// (0.30.917) capa «Interiores»: sin puertas ni frentes, y en cada repisa y cajón qué se guarda y su medida libre
+// (ancho × fondo × alto). Solo las de cerca (a menos de 3 m de la cámara) y del lado del frente, para no llenar la pantalla
+let intOn = false;
+function capaInteriores(){
+  const L = D.interiores || [];
+  if (!L.length) return false;
+  const rx = new THREE.Vector3(1, 0, 0);
+  L.forEach(it => {
+    const med = fmtNum(it.an) + ' × ' + fmtNum(it.fo) + ' × ' + fmtNum(it.al) + (US ? '' : ' cm');
+    const e = etiqueta(aMundo(it.p), (it.k ? '<b>' + esc(it.k) + '</b><br>' : '') + '<small>' + (it.c ? 'cajón · ' : '') + 'libre ' + med + '</small>', 'gu');
+    e.grupo = 'int';
+    if (it.nv) e.n = new THREE.Vector3(it.nv[0], it.nv[1], 0).applyAxisAngle(rx, -Math.PI / 2);
+  });
+  return true;
+}
+function verInteriores(on){ intOn = on; frentes.forEach(g => g.visible = !on && !porDentro); }
+// (0.30.918) capa «Barra de concreto»: las cotas de la lámina del albañil sobre la barra, por delante del filo de la
+// losa: largo y fondo de cada tramo arriba, el alto (con losa, zoclo y hueco libre) en la punta izquierda, y a media
+// altura la cadena de muros y huecos (con su nombre); los recortes de la losa (tarja, parrilla) dibujados encima
+let barraOn = false;
+const grupoBarra = new THREE.Group(); grupoBarra.visible = false; raiz.add(grupoBarra);
+function capaBarra(){
+  const T = D.barra || [];
+  if (!T.length) return false;
+  const mat = new THREE.LineBasicMaterial({ color: 0x8d5524, depthTest: false });
+  const rx = new THREE.Vector3(1, 0, 0);
+  T.forEach(t => {
+    // punto del tramo: x a lo largo, y hacia atrás, z del piso (cm) → pulgadas del modelo
+    const P = (x, y, z) => new THREE.Vector3(t.o[0] + (t.x[0] * x + t.y[0] * y) / 2.54, t.o[1] + (t.x[1] * x + t.y[1] * y) / 2.54, t.o[2] + z / 2.54);
+    const linea = pts => { const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), mat); l.renderOrder = 9; grupoBarra.add(l); };
+    const nF = new THREE.Vector3(-t.y[0], -t.y[1], 0).applyAxisAngle(rx, -Math.PI / 2);
+    const et = (p, html, cls, n) => { const e = etiqueta(p.clone().multiplyScalar(PULG).applyAxisAngle(rx, -Math.PI / 2), html, cls); e.grupo = 'barra'; e.n = n === undefined ? nF : n; };
+    const yf = -t.vol - 1, hueco = t.h - t.losa - t.zh;
+    const cotaX = (a, b, z) => { linea([P(a, yf, z), P(b, yf, z)]); [a, b].forEach(x => linea([P(x, yf, z - 2), P(x, yf, z + 2)])); };
+    cotaX(0, t.l, t.h + 6);
+    et(P(t.l / 2, yf, t.h + 8), '<b>' + esc(t.n) + '</b><br>largo ' + fmtCm(t.l) + ' · fondo ' + fmtCm(t.f) + (t.vol > 0 ? ' + volado ' + fmtCm(t.vol) : ''), 'ba');
+    linea([P(-2, yf, 0), P(-2, yf, t.h)]); [0, t.zh, t.h - t.losa, t.h].forEach(z => linea([P(-4, yf, z), P(0, yf, z)]));
+    et(P(-2, yf, t.h / 2), 'alto ' + fmtCm(t.h) + '<br><small>losa ' + fmtCm(t.losa) + (t.zh > 0 ? ' · zoclo ' + fmtCm(t.zh) : '') + '<br>hueco ' + fmtCm(hueco) + ' de alto</small>', 'bh');
+    const zm = t.zh + hueco / 2;
+    (t.muros || []).forEach(([a, b]) => { cotaX(a, b, zm); et(P((a + b) / 2, yf, zm - 4), 'muro ' + fmtNum(b - a), 'bm'); });
+    (t.huecos || []).forEach(([a, b, nm]) => { cotaX(a, b, zm); et(P((a + b) / 2, yf, zm), esc(nm) + '<br>' + fmtCm(b - a), 'ba'); });
+    (t.rec || []).forEach(([x0, x1, y0, y1, nm]) => {
+      const z = t.h + 0.3;
+      linea([P(x0, y0, z), P(x1, y0, z), P(x1, y1, z), P(x0, y1, z), P(x0, y0, z)]);
+      et(P((x0 + x1) / 2, (y0 + y1) / 2, z), 'Recorte ' + esc(nm).toLowerCase() + '<br>' + fmtNum(x1 - x0) + ' × ' + fmtNum(y1 - y0) + (US ? '' : ' cm') +
+        '<br><small>a ' + fmtCm(y0 + t.vol) + ' del filo</small>', 'bh', null);
+    });
+  });
+  return true;
+}
+function verBarra(on){ barraOn = on; grupoBarra.visible = on; }
+// (0.30.919) capa «Armado»: con el botón prendido, tocar un mueble enseña cómo se arma, con los pasos del manual de
+// armado. La cocina se esconde y ese mueble se arma aparte, pieza por pieza: lo de los pasos anteriores ya en su lugar
+// y lo del paso actual llega flotando desde afuera, con sus orillas en naranja y su código y nombre (el de su despiece)
+let armOn = false, arm = null;
+const raizArm = new THREE.Group(); raizArm.rotation.x = -Math.PI / 2; raizArm.scale.setScalar(PULG); raizArm.visible = false; scene.add(raizArm);
+const lineaArm = new THREE.LineBasicMaterial({ color: 0xe07000 });
+const _rx = new THREE.Vector3(1, 0, 0);
+function capaArmado(){ return !!(D.pasos_arm && D.pasos_arm.length && (D.muebles || []).some(m => m.pz && m.pz.length)); }
+function verArmado(on){ armOn = on; if (!on) salirArmado(); }
+function piezaArm(nd, M){
+  const g = geoDe(nd.g), bg = new THREE.BufferGeometry();
+  bg.setAttribute('position', new THREE.Float32BufferAttribute(g.p, 3));
+  if (g.u) bg.setAttribute('uv', new THREE.BufferAttribute(g.u, 2));
+  bg.setIndex(new THREE.BufferAttribute(g.i, 1)); bg.computeVertexNormals();
+  g.grupos.forEach(([mi, ini, cant]) => bg.addGroup(ini, cant, mi));
+  const obj = new THREE.Group(); obj.matrixAutoUpdate = false; obj.matrix.copy(M);
+  obj.add(new THREE.Mesh(bg, mats));
+  let ln = null;
+  if (g.e) { const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.BufferAttribute(g.e, 3)); ln = new THREE.LineSegments(lg, lineaMat); obj.add(ln); }
+  bg.computeBoundingBox();
+  return { obj, ln, M: M.clone(), c: bg.boundingBox.getCenter(new THREE.Vector3()).applyMatrix4(M), s: 0 };
+}
+function entrarArmado(mu){
+  const m = D.muebles[mu];
+  if (!m || !m.pz || !m.pz.length) return ayuda('Este mueble no trae su manual de armado');
+  cerrarTarjeta(); salirArmado(true);
+  const grupo = new THREE.Group(), piezas = [];
+  const agregar = (nd, M) => { if (nd.mu !== mu || typeof nd.pi !== 'number' || !m.pz[nd.pi]) return; const p = piezaArm(nd, M); p.pi = nd.pi; p.paso = m.pz[nd.pi][2]; grupo.add(p.obj); piezas.push(p); };
+  D.nodos.forEach(nd => agregar(nd, new THREE.Matrix4().fromArray(nd.m)));
+  // puertas y cajones: cerrados
+  D.movil.forEach(nd => { const K = kfDec[nd.kf], k0 = K.k[0]; agregar(nd, new THREE.Matrix4().copy(K.w).multiply(new THREE.Matrix4().compose(k0.p, k0.q, k0.s)).multiply(new THREE.Matrix4().fromArray(nd.rel))); });
+  if (!piezas.length) return ayuda('Este mueble no trae su manual de armado');
+  raizArm.add(grupo);
+  // hacia afuera desde el centro del mueble y hacia su frente (−y del mueble), en pulgadas
+  const c = new THREE.Vector3(); piezas.forEach(p => c.add(p.c)); c.multiplyScalar(1 / piezas.length);
+  const fr = new THREE.Vector3().setFromMatrixColumn(m.t ? new THREE.Matrix4().fromArray(m.t) : new THREE.Matrix4(), 1); fr.z = 0; fr.normalize().negate();
+  piezas.forEach(p => { const d = p.c.clone().sub(c); d.z *= 0.4; const l = Math.min(d.length(), 20); p.off = (l > 0.01 ? d.normalize().multiplyScalar(l * 0.6) : d.set(0, 0, 0)).addScaledVector(fr, 14); });
+  const pasos = [...new Set(piezas.map(p => p.paso))].sort((a, b) => a - b);
+  arm = { mu, m, grupo, piezas, pasos, k: 0, t0: 0, ets: [], cam: { p: camera.position.clone(), t: controls.target.clone(), f: camera.fov } };
+  raiz.visible = false; raizArm.visible = true; $('armado').hidden = false; $('botones').style.display = 'none';
+  // cámara: de frente al mueble, un poco de lado y desde arriba
+  raizArm.updateMatrixWorld(true);
+  const bb = new THREE.Box3().setFromObject(grupo), cw = bb.getCenter(new THREE.Vector3()), r = bb.getSize(new THREE.Vector3()).length();
+  const frW = fr.clone().applyAxisAngle(_rx, -Math.PI / 2), lado = new THREE.Vector3(-frW.z, 0, frW.x);
+  vuelo = { t: performance.now(), p0: camera.position.clone(), p1: cw.clone().addScaledVector(frW, r * 1.4 + 0.4).addScaledVector(lado, r * 0.5).add(new THREE.Vector3(0, r * 0.45, 0)),
+            o0: controls.target.clone(), o1: cw, f0: camera.fov, f1: 50 };
+  pasoArmado(0);
+}
+function quitarEt(e){ e.el.remove(); const i = etiquetas.indexOf(e); if (i >= 0) etiquetas.splice(i, 1); }
+function colocarArm(p, s){ p.s = s; p.obj.matrix.makeTranslation(p.off.x * s, p.off.y * s, p.off.z * s).multiply(p.M); p.obj.matrixWorldNeedsUpdate = true; }
+function pasoArmado(k){
+  if (!arm) return;
+  const n = arm.pasos.length; arm.k = Math.max(0, Math.min(k, n));   // el paso n es «Listo»: todo armado
+  const cur = arm.k < n ? arm.pasos[arm.k] : undefined;
+  arm.t0 = performance.now();
+  arm.piezas.forEach(p => { p.vuela = p.paso === cur; p.obj.visible = cur === undefined || p.paso <= cur; if (p.ln) p.ln.material = p.vuela ? lineaArm : lineaMat; colocarArm(p, p.vuela ? 1 : 0); });
+  arm.ets.forEach(quitarEt); arm.ets = [];
+  const cuenta = {};
+  arm.piezas.filter(p => p.vuela).forEach(p => { const [cod, nom] = arm.m.pz[p.pi], kk = cod + '|' + nom; (cuenta[kk] = cuenta[kk] || []).push(p); });
+  Object.values(cuenta).forEach(ps => {
+    const [cod, nom] = arm.m.pz[ps[0].pi];
+    const e = etiqueta(new THREE.Vector3(), (cod ? '<b>' + esc(cod) + '</b> ' : '') + esc(nom) + (ps.length > 1 ? ' <small>× ' + ps.length + '</small>' : ''), 'ar');
+    e.grupo = 'arm'; e.p = ps[0]; arm.ets.push(e);
+  });
+  const [tit, ay] = cur !== undefined ? D.pasos_arm[cur] : ['Listo', 'Así queda el mueble armado.'];
+  $('aTxt').innerHTML = '<b>' + esc((arm.m.l ? arm.m.l + ' · ' : '') + (arm.m.n || 'Mueble')) + '</b><br>' + (cur !== undefined ? 'Paso ' + (arm.k + 1) + ' de ' + n + ': ' : '') +
+    '<b>' + esc(tit) + '</b>' + (ay ? '<br><small>' + esc(ay) + '</small>' : '');
+  $('aAnt').disabled = arm.k === 0; $('aSig').disabled = arm.k >= n;
+  animarArmado(arm.t0);
+}
+function animarArmado(t){
+  if (!arm) return;
+  // espera un momento con las piezas sueltas y luego llegan a su lugar
+  const k = Math.min(1, Math.max(0, (t - arm.t0 - 900) / 1400)), e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+  arm.piezas.forEach(p => { if (p.vuela && p.s !== 1 - e) colocarArm(p, 1 - e); });
+  arm.ets.forEach(et => et.pos.copy(et.p.c).addScaledVector(et.p.off, et.p.s).multiplyScalar(PULG).applyAxisAngle(_rx, -Math.PI / 2));
+}
+function salirArmado(sinCamara){
+  if (!arm) return;
+  arm.ets.forEach(quitarEt); raizArm.remove(arm.grupo); arm.grupo.traverse(o => { if (o.geometry) o.geometry.dispose(); });
+  raiz.visible = true; raizArm.visible = false; $('armado').hidden = true; $('botones').style.display = '';
+  if (!sinCamara) vuelo = { t: performance.now(), p0: camera.position.clone(), p1: arm.cam.p, o0: controls.target.clone(), o1: arm.cam.t, f0: camera.fov, f1: arm.cam.f };
+  arm = null;
+}
+$('aAnt').onclick = () => arm && pasoArmado(arm.k - 1);
+$('aSig').onclick = () => arm && pasoArmado(arm.k + 1);
+$('aOtra').onclick = () => { if (arm) arm.t0 = performance.now(); };
+$('aSalir').onclick = () => { salirArmado(); ayuda('Toca otro mueble para ver cómo se arma'); };
 function volar(t){
   if (!vuelo) return;
   const k = Math.min(1, (t - vuelo.t) / 1000), e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
@@ -508,7 +665,9 @@ function moverEtiquetas(){
   const w = innerWidth, h = innerHeight;
   if (murosOn) murosLado.forEach(m => m.g.visible = _v.copy(camera.position).sub(m.p).dot(m.n) > 0);   // (0.30.912) solo del lado de la cocina
   etiquetas.forEach(e => {
-    const ver = e.grupo === 'med' ? medOn : e.grupo === 'lin' ? linOn : (e.grupo === 'inst' || e.grupo === 'muros') ? (e.grupo === 'inst' ? instOn : murosOn) && (!e.n || _v.copy(camera.position).sub(e.pos).dot(e.n) > 0) : e.on;
+    const capa = { inst: instOn, muros: murosOn, int: intOn, barra: barraOn }[e.grupo];   // (0.30.917) interiores; (0.30.918) barra
+    const ver = arm ? e.grupo === 'arm' : e.grupo === 'med' ? medOn : e.grupo === 'lin' ? linOn : capa !== undefined ? capa && (!e.n || _v.copy(camera.position).sub(e.pos).dot(e.n) > 0) &&
+      (e.grupo !== 'int' || camera.position.distanceTo(e.pos) < 3) : e.on;
     if (!ver) { e.el.style.display = 'none'; return; }
     _v.copy(e.pos).project(camera);
     if (_v.z > 1) { e.el.style.display = 'none'; return; }
@@ -536,6 +695,8 @@ canvas.addEventListener('pointerup', e => {
   let mu = -1;
   if (typeof ud.mu === 'number') mu = ud.mu;
   else if (Array.isArray(ud.mu)) { const t = hit.faceIndex; for (const [ini, m] of ud.mu) { if (ini <= t) mu = m; else break; } }
+  // (0.30.919) con «Armado» prendido, el toque escoge el mueble que se va a armar
+  if (armOn && !enCambios) { if (mu < 0) mu = muebleEn(hit.point); if (mu >= 0) entrarArmado(mu); return; }
   if (enCambios || modo === 'abrir' || modo === 'lineas') { if (ud.key) alternar(ud.key); return; }   // (0.30.907) en «Líneas» también abre
   if (mu < 0) mu = muebleEn(hit.point);   // (0.30.902) cubierta o zoclo de la corrida: el mueble que está ahí
   if (mu < 0) return cerrarTarjeta();
@@ -615,7 +776,7 @@ function ayuda(t){ const a = $('ayuda'); a.textContent = t; a.style.opacity = 1;
 // ---------- botones ----------
 // (0.30.893) «Ver por dentro»: quita puertas y frentes (como las láminas de interiores); otra vez, los regresa
 let porDentro = false;
-$('bDentro').onclick = () => { porDentro = !porDentro; frentes.forEach(g => g.visible = !porDentro);
+$('bDentro').onclick = () => { porDentro = !porDentro; frentes.forEach(g => g.visible = !porDentro && !intOn);
   $('bDentro').textContent = porDentro ? 'Con puertas' : 'Ver por dentro'; $('bDentro').classList.toggle('on', porDentro);
   ayuda(porDentro ? 'Sin puertas ni frentes: así se ve por dentro. Toca un cajón para sacarlo' : 'Con puertas y frentes'); };
 // (0.30.904) modos del toque (reemplazan a los botones «Medidas» y «Medir»)
@@ -734,6 +895,7 @@ function ciclo(t){
   const dt = Math.min((t - ant) / 1000, 0.1); ant = t;
   Object.values(movs).forEach(M => { if (M.f !== M.meta) { const s = Math.sign(M.meta - M.f); M.f = s > 0 ? Math.min(M.meta, M.f + dt / 0.7) : Math.max(M.meta, M.f - dt / 0.7); colocar(M); } });
   volar(t);   // (0.30.916) escenas de avance
+  animarArmado(t);   // (0.30.919)
   controls.update(); renderer.render(scene, camera); moverEtiquetas();
   requestAnimationFrame(ciclo);
 }
@@ -752,7 +914,7 @@ Promise.all([pedirA('modelo.json', 'json'), pedirA('modelo.bin', 'arrayBuffer')]
   }
   if (d.wa) $('bWa').href = 'https://wa.me/' + d.wa; else ['bWa', 'bAutorizar', 'bCambios'].forEach(k => $(k).style.display = 'none');
   armar(); encuadrar(); etiquetasMedidas(); lineasAlzado();
-  armarCapas({ muros: capaMuros(), instalaciones: instalaciones(), escenas: capaEscenas() });   // (0.30.912)
+  armarCapas({ muros: capaMuros(), instalaciones: instalaciones(), escenas: capaEscenas(), interiores: capaInteriores(), barra: capaBarra(), armado: capaArmado() });   // (0.30.912)
   if (!frentes.length) $('bDentro').style.display = 'none';
   $('carga').style.display = 'none'; ayuda('Gira con un dedo · acerca con dos · abajo escoge qué hace un toque: Abrir, Información, Medidas o Líneas');
   requestAnimationFrame(ciclo);
