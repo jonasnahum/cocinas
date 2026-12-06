@@ -32,6 +32,11 @@
   .capas b{font-size:12px;color:#555;margin-right:2px}
   .capas span{background:#fff;border-radius:16px;padding:6px 11px;font-size:12.5px;font-weight:700;box-shadow:0 1px 4px rgba(0,0,0,.16);cursor:pointer;user-select:none;white-space:nowrap}
   .capas span.on{background:#1e64b4;color:#fff}
+  /* (0.30.916) tira de escenas de avance: se recorre de lado */
+  .escenas{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;width:100%;max-width:440px;padding:2px}
+  .escenas[hidden]{display:none}
+  .escenas span{flex:0 0 auto;background:#fff;border-radius:16px;padding:6px 11px;font-size:12.5px;font-weight:700;box-shadow:0 1px 4px rgba(0,0,0,.16);cursor:pointer;user-select:none;white-space:nowrap}
+  .escenas span.on{background:#b5651d;color:#fff}
   #tarjeta .gran{display:flex;gap:10px;margin-top:8px}
   #tarjeta .gran div{flex:1;background:#f6efe7;border-radius:10px;padding:6px;text-align:center;font-size:12px;color:#777}
   #tarjeta .gran b{display:block;font-size:19px;color:#1f2328}
@@ -82,6 +87,7 @@
 <div id="botones">
   <!-- (0.30.904) qué hace un toque: abrir puertas, ver la información del mueble, sus medidas o medir entre dos puntos -->
   <!-- (0.30.912) capas que se prenden y se apagan; las que no se subieron no salen -->
+  <div class="escenas" id="escenas" hidden></div>
   <div class="capas" id="capas" hidden><b>Capas</b></div>
   <span class="salto"></span>
   <div class="modos" id="modos"><span data-m="abrir" class="on">🚪 Abrir</span><span data-m="info">ℹ️ Información</span><span data-m="medidas">📏 Medidas</span><span data-m="lineas">📐 Líneas</span></div>
@@ -262,7 +268,9 @@ function encuadrar(){
   inicio = { t: c.clone(), p: new THREE.Vector3(c.x + r * 0.55, c.y + r * 0.6, c.z + r * 0.9) };
   irInicio();
 }
-function irInicio(){ camera.position.copy(inicio.p); controls.target.copy(inicio.t); controls.update(); }
+function irInicio(){ vuelo = null; camera.fov = 50; camera.updateProjectionMatrix(); camera.position.copy(inicio.p); controls.target.copy(inicio.t); controls.update();
+  document.querySelectorAll('#escenas span').forEach(x => x.classList.remove('on')); }   // (0.30.916) con la lente de siempre
+controls.addEventListener('start', () => { vuelo = null; });   // si el cliente mueve la cámara, el vuelo se detiene
 
 // ---------- etiquetas ----------
 const etiquetas = [];
@@ -450,7 +458,8 @@ function capaMuros(){
 function verMuros(on){ murosOn = on; grupoMuros.visible = on; }
 // botones de capas: cada una se prende y se apaga sola (no cambian lo que hace un toque)
 const CAPAS_VISOR = { muros: ['🧱 Muros', 'Nombre y medidas de cada muro, con sus ventanas y puertas', verMuros],
-  instalaciones: ['🔌 Instalaciones', 'Contactos, agua, drenaje y gas con su altura del piso. Los muebles se ven transparentes', verInst] };
+  instalaciones: ['🔌 Instalaciones', 'Contactos, agua, drenaje y gas con su altura del piso. Los muebles se ven transparentes', verInst],
+  escenas: ['📷 Escenas', 'Toca una escena: la cocina como en las fotos de avance (cerrada y abierta)', verEscenas] };   // (0.30.916)
 function armarCapas(hay){
   const caja = $('capas'); let n = 0;
   Object.keys(CAPAS_VISOR).forEach(k => {
@@ -460,6 +469,39 @@ function armarCapas(hay){
     caja.appendChild(s); n++;
   });
   caja.hidden = !n;
+}
+// (0.30.916) capa «Escenas de avance»: una tira con cada escena (muro cerrado, bajos abiertos, altos abiertos) con la
+// misma cámara que las fotos de avance; al tocarla, la cámara vuela ahí y se abre (o se cierra) lo mismo que en la foto
+let vuelo = null;
+function capaEscenas(){
+  const E = D.escenas || [];
+  if (!E.length) return false;
+  const caja = $('escenas');
+  E.forEach(s => { const b = document.createElement('span'); b.textContent = s.n; b.onclick = () => irEscena(s, b); caja.appendChild(b); });
+  return true;
+}
+function verEscenas(on){ $('escenas').hidden = !on; if (!on) document.querySelectorAll('#escenas span').forEach(x => x.classList.remove('on')); }
+function irEscena(s, b){
+  document.querySelectorAll('#escenas span').forEach(x => x.classList.toggle('on', x === b));
+  cerrarTarjeta();
+  // lo de la foto: todo cerrado salvo lo que la foto abre (y lo que lo contiene: la puerta de un cajón interior)
+  const abrir = new Set();
+  (s.ab || []).forEach(k => { for (let x = k, n = 0; x && n < 6; n++) { abrir.add(x); x = D.movs[x] && D.movs[x].padre; } });
+  Object.keys(movs).forEach(k => { movs[k].meta = abrir.has(k) ? 1 : 0; });
+  // la lente de la foto (vertical) en una pantalla más angosta (celular parado) se abre para que quepa lo mismo a lo ancho
+  const asp = camera.aspect, a = s.a || 1.6, rad = Math.PI / 180;
+  let fov = s.f || 50;
+  if (asp < a) fov = 2 * Math.atan(Math.tan(fov * rad / 2) * a / asp) / rad;
+  fov = Math.min(Math.max(fov, 20), 75);   // más abierta se deforma mucho; si se recorta un poco de los lados, se aleja con los dedos
+  vuelo = { t: performance.now(), p0: camera.position.clone(), p1: aMundo(s.e), o0: controls.target.clone(), o1: aMundo(s.t), f0: camera.fov, f1: fov };
+  ayuda(s.n + ': como en las fotos de avance');
+}
+function volar(t){
+  if (!vuelo) return;
+  const k = Math.min(1, (t - vuelo.t) / 1000), e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+  camera.position.lerpVectors(vuelo.p0, vuelo.p1, e); controls.target.lerpVectors(vuelo.o0, vuelo.o1, e);
+  camera.fov = vuelo.f0 + (vuelo.f1 - vuelo.f0) * e; camera.updateProjectionMatrix();
+  if (k >= 1) vuelo = null;
 }
 const _v = new THREE.Vector3();
 function moverEtiquetas(){
@@ -691,6 +733,7 @@ let ant = performance.now();
 function ciclo(t){
   const dt = Math.min((t - ant) / 1000, 0.1); ant = t;
   Object.values(movs).forEach(M => { if (M.f !== M.meta) { const s = Math.sign(M.meta - M.f); M.f = s > 0 ? Math.min(M.meta, M.f + dt / 0.7) : Math.max(M.meta, M.f - dt / 0.7); colocar(M); } });
+  volar(t);   // (0.30.916) escenas de avance
   controls.update(); renderer.render(scene, camera); moverEtiquetas();
   requestAnimationFrame(ciclo);
 }
@@ -709,7 +752,7 @@ Promise.all([pedirA('modelo.json', 'json'), pedirA('modelo.bin', 'arrayBuffer')]
   }
   if (d.wa) $('bWa').href = 'https://wa.me/' + d.wa; else ['bWa', 'bAutorizar', 'bCambios'].forEach(k => $(k).style.display = 'none');
   armar(); encuadrar(); etiquetasMedidas(); lineasAlzado();
-  armarCapas({ muros: capaMuros(), instalaciones: instalaciones() });   // (0.30.912)
+  armarCapas({ muros: capaMuros(), instalaciones: instalaciones(), escenas: capaEscenas() });   // (0.30.912)
   if (!frentes.length) $('bDentro').style.display = 'none';
   $('carga').style.display = 'none'; ayuda('Gira con un dedo · acerca con dos · abajo escoge qué hace un toque: Abrir, Información, Medidas o Líneas');
   requestAnimationFrame(ciclo);
