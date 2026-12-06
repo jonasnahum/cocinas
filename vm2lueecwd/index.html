@@ -82,6 +82,9 @@
   #armado .b:disabled{opacity:.35}
   .et.ar{border-color:#e07000;color:#e07000;font-size:11px;padding:2px 6px;transform:translate(-50%,-50%)}
   .et.ar small{color:#555}
+  /* (0.30.920) pantalla limpia (para capturas): sin barra, botones, avisos ni tarjetas; las etiquetas de las capas se quedan */
+  body.limpio #barra,body.limpio #botones,body.limpio #ayuda,body.limpio #tarjeta,body.limpio #armado{display:none!important}
+  #tarjeta .obs{white-space:pre-wrap;margin-top:6px;font-size:14px;line-height:1.4}
   .et.li{border-color:#2e7d32;color:#2e7d32;transform:translate(0,-50%);font-size:11px;padding:2px 6px}   /* (0.30.907) líneas del alzado */
   #carga{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:#f3eee8;z-index:10;font-size:16px}
   #carga .r{width:46px;height:46px;border:5px solid #e3d6c6;border-top-color:#b5651d;border-radius:50%;animation:g 1s linear infinite}
@@ -110,6 +113,9 @@
   <!-- (0.30.905) sin «Ver por dentro» ni «Pedir cambios» (Jonas): con «Abrir» se ve por dentro, y los cambios el cliente los manda con capturas -->
   <button class="b chico" id="bDentro" hidden>Ver por dentro</button>
   <button class="b chico" id="bVista">Inicio</button>
+  <!-- (0.30.920) observaciones del dibujante y pantalla limpia para tomar capturas -->
+  <button class="b chico" id="bObs" hidden>📝 Observaciones</button>
+  <button class="b chico" id="bLimpio">🧹 Limpiar pantalla</button>
   <span class="salto"></span>
   <button class="b ok" id="bAutorizar">✅ Autorizar</button>
   <button class="b" id="bCambios" hidden>✏️ Pedir cambios</button>
@@ -682,6 +688,8 @@ canvas.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.client
 canvas.addEventListener('pointerup', e => {
   if (!down) return; const dx = e.clientX - down.x, dy = e.clientY - down.y; const corto = Math.hypot(dx, dy) < 8 && performance.now() - down.t < 600; down = null;
   if (!corto) return;
+  // (0.30.920) en pantalla limpia, un toque solo regresa los botones
+  if (document.body.classList.contains('limpio')) { document.body.classList.remove('limpio'); return; }
   ptr.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
   ray.setFromCamera(ptr, camera);
   // (0.30.893) lo escondido (puertas con «Ver por dentro») no se toca
@@ -753,6 +761,20 @@ function tarjetaMedidas(mi){
     '<div class="nota">Medidas por fuera del mueble. Para ver cómo se alinean los muebles, escoge «Líneas».</div>';
   $('tarjeta').style.bottom = ($('botones').offsetHeight + 6) + 'px'; $('tarjeta').style.display = 'block';   // (0.30.905) arriba de los botones, sin taparlos
 }
+// (0.30.920) observaciones del dibujante: se abren solas al cargar y con su botón
+function verObs(){
+  if (!D.obs) return;
+  muSel = -1; resaltar(-1);
+  $('tTxt').innerHTML = '<b>📝 Observaciones</b><div class="obs">' + esc(D.obs) + '</div>';
+  $('tarjeta').style.bottom = ($('botones').offsetHeight + 6) + 'px'; $('tarjeta').style.display = 'block';
+}
+$('bObs').onclick = verObs;
+// (0.30.920) pantalla limpia para tomar capturas: se esconde todo menos la cocina (y las etiquetas de las capas
+// prendidas); se puede seguir girando y acercando. Un toque regresa los botones
+$('bLimpio').onclick = () => {
+  ayuda('Pantalla limpia: acomoda la vista y toma tu captura. Toca la pantalla para que regresen los botones');
+  setTimeout(() => document.body.classList.add('limpio'), 2200);
+};
 window.cerrarTarjeta = () => { $('tarjeta').style.display = 'none'; muSel = -1; resaltar(-1); };
 const nomMueble = mi => { const m = D.muebles[mi]; return m ? 'Mueble ' + (m.l ? m.l + ' (' + (m.n || 'mueble') + ')' : (m.n || '')) : ''; };
 function medir(hit){
@@ -917,6 +939,7 @@ Promise.all([pedirA('modelo.json', 'json'), pedirA('modelo.bin', 'arrayBuffer')]
   armarCapas({ muros: capaMuros(), instalaciones: instalaciones(), escenas: capaEscenas(), interiores: capaInteriores(), barra: capaBarra(), armado: capaArmado() });   // (0.30.912)
   if (!frentes.length) $('bDentro').style.display = 'none';
   $('carga').style.display = 'none'; ayuda('Gira con un dedo · acerca con dos · abajo escoge qué hace un toque: Abrir, Información, Medidas o Líneas');
+  if (D.obs) { $('bObs').hidden = false; setTimeout(verObs, 400); }   // (0.30.920)
   requestAnimationFrame(ciclo);
 }).catch(e => { $('cargaTxt').textContent = 'No se pudo cargar tu cocina (' + e.message + '). Revisa tu internet y vuelve a abrir el link.'; document.querySelector('#carga .r').style.display = 'none'; $('cargaEspera').style.display = 'none'; });
 </script>
