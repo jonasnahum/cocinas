@@ -119,6 +119,10 @@
   #tarjeta .pFila{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px}
   #tarjeta .pFila .b{box-shadow:none;border:1px solid #d9cbb9}
   #tarjeta .pBor{font-size:13px;color:#7a4a12;margin-bottom:6px}
+  #tarjeta .pMin{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
+  #tarjeta .pMin span{position:relative}
+  #tarjeta .pMin img{width:64px;height:64px;object-fit:cover;border-radius:8px;border:1px solid #d9cbb9;display:block}
+  #tarjeta .pMin button{position:absolute;top:-6px;right:-6px;width:20px;height:20px;border-radius:50%;border:0;background:#c62828;color:#fff;font-size:11px;padding:0;cursor:pointer}
   #tarjeta input.nom{display:block;width:100%;box-sizing:border-box;margin:8px 0;font:inherit;font-size:14px;padding:8px;border-radius:10px;border:1px solid #ccc}
   .et.pe{background:#c62828;color:#fff;border-color:#fff;border-radius:50%;min-width:14px;text-align:center}
   #tarjeta textarea{display:block;width:100%;box-sizing:border-box;margin:6px 0 8px;font:inherit;font-size:14px;padding:8px;border-radius:10px;border:1px solid #ccc;resize:vertical}
@@ -855,13 +859,14 @@ function verObs(){
   // (0.30.922) «Tus peticiones»: el cliente escribe cada petición, puede señalar el lugar en la cocina y agregar fotos;
   // todo sale en un mensaje para WhatsApp con un código al final que el dibujante pega en SketchUp (Peticiones del
   // cliente). Lo escrito se guarda en su celular hasta que lo manda; las fotos solo mientras la página está abierta
-  if (D.wa) h += '<div class="tuyas"><b>Tus peticiones</b><small> · una por una; puedes señalar el lugar y agregar fotos</small>' +
+  if (D.wa) h += '<div class="tuyas"><b>Tus peticiones</b><small> · una por una; puedes señalar el lugar, tomar capturas y dibujar encima, o agregar fotos</small>' +
     (pets.length ? '<ol class="pets">' + pets.map((p, i) => '<li>' + (p.l ? '<b>' + esc(p.l) + '</b> ' : '') + esc(p.t) +
       ' <small>' + (p.x ? '📍' : '') + (fotosPet[p.id] && fotosPet[p.id].length ? ' 📷' + fotosPet[p.id].length : '') + '</small>' +
       '<button class="q" data-i="' + i + '" aria-label="Quitar">✕</button></li>').join('') + '</ol>' : '') +
     '<textarea id="oCli" rows="2" placeholder="Ej.: que este cajón sea más alto"></textarea>' +
     '<div class="pFila"><button class="b chico" id="pSenal">📍 Señalar en la cocina</button>' +
-    '<label class="b chico">📷 Agregar foto<input type="file" id="pFoto" accept="image/*" hidden></label></div>' +
+    '<button class="b chico" id="pCaptura">✏️ Captura y dibujar</button>' +   // (0.30.928)
+    '<label class="b chico">📷 Foto de tu celular<input type="file" id="pFoto" accept="image/*" hidden></label></div>' +
     '<div class="pBor" id="pBor"></div>' +
     '<button class="b chico" id="pAgregar">➕ Agregar a la lista</button>' +
     '<input class="nom" id="pNom" placeholder="Tu nombre" autocomplete="name">' +
@@ -879,10 +884,12 @@ function verObs(){
     const fl = e.target.files && e.target.files[0]; e.target.value = '';
     if (!fl) return;
     if (totalFotos() >= MAX_FOTOS) return ayuda('Máximo ' + MAX_FOTOS + ' fotos por mensaje');
-    try { borrador.fotos.push(await fotoAJpg(fl)); pintarBorrador(); }
+    // (0.30.928) la foto se abre en el editor: puede dibujar encima o guardarla tal cual
+    try { editarImagenPet(await fotoAJpg(fl), false); }
     catch (er) { alert('No se pudo leer esa foto. Prueba con una captura de pantalla o con otra foto.'); }
   };
   $('pAgregar').onclick = () => { if (agregarPeticion()) verObs(); };
+  $('pCaptura').onclick = capturaPet;   // (0.30.928)
   document.querySelectorAll('#tarjeta ol.pets .q').forEach(b => b.onclick = () => {
     const p = pets.splice(+b.dataset.i, 1)[0]; delete fotosPet[p.id]; guardarPets(); pinesPet(); verObs(); });
   $('oEnviar').onclick = enviarPeticiones;
@@ -899,8 +906,10 @@ function pintarBorrador(){
   const b = $('pBor'); if (!b) return;
   const t = [];
   if (borrador.x) t.push('📍 ' + (borrador.l ? 'Mueble ' + esc(borrador.l) + (borrador.mn ? ' (' + esc(borrador.mn) + ')' : '') : 'lugar señalado'));
-  if (borrador.fotos.length) t.push('📷 ' + borrador.fotos.length + ' foto' + (borrador.fotos.length > 1 ? 's' : ''));
-  b.innerHTML = t.join(' · ');
+  if (borrador.fotos.length) t.push('🖼️ ' + borrador.fotos.length + ' imagen' + (borrador.fotos.length > 1 ? 'es' : ''));
+  b.innerHTML = t.join(' · ') + (borrador.fotos.length ? '<div class="pMin">' + borrador.fotos.map((f, i) =>
+    '<span><img src="' + miniatura(f) + '" alt=""><button data-i="' + i + '" aria-label="Quitar imagen">✕</button></span>').join('') + '</div>' : '');
+  b.querySelectorAll('.pMin button').forEach(x => x.onclick = () => { borrador.fotos.splice(+x.dataset.i, 1); pintarBorrador(); });
 }
 // el toque al señalar: el punto en pulgadas del modelo (como SketchUp) y el mueble que está ahí
 function senalar(hit){
@@ -946,6 +955,43 @@ async function fotoAJpg(file){
     if (!b) throw new Error('jpg');
     return b;
   } finally { URL.revokeObjectURL(url); }
+}
+// ---------- (0.30.928) capturas del visor y fotos del celular, con dibujo encima ----------
+// Se usa el mismo editor de «Pedir cambios» (0.30.894): lienzo con trazos rojos y una nota que se escribe abajo de la
+// imagen. `enPet` dice que la imagen es para la petición que se está escribiendo (no para la lista de cambios vieja).
+// Las imágenes van en el borrador y se mandan con la petición; con el buzón de IT irán al servidor
+let enPet = false, petDeCaptura = false;
+const _min = new WeakMap();
+const miniatura = b => { let u = _min.get(b); if (!u) { u = URL.createObjectURL(b); _min.set(b, u); } return u; };
+function capturaPet(){
+  if (totalFotos() >= MAX_FOTOS) return ayuda('Máximo ' + MAX_FOTOS + ' imágenes por mensaje');
+  enPet = true; petDeCaptura = true;
+  modoCambios(true);   // barra de abajo; un toque abre puertas y cajones
+  $('cEnviar').style.display = 'none'; $('cMarcar').textContent = '📷 Tomar captura';
+  $('cTxt').innerHTML = 'Acomoda la vista (gira, acerca, abre puertas y cajones) y pica <b>Tomar captura</b>.';
+}
+function editarImagenPet(blob, deCaptura){
+  enPet = true; petDeCaptura = deCaptura;
+  const u = URL.createObjectURL(blob);
+  fotoVista = new Image(); fotoVista.onload = () => { URL.revokeObjectURL(u); abrirEditor(); }; fotoVista.src = u;
+}
+function salirPet(){
+  enPet = false; petDeCaptura = false;
+  $('cEditor').style.display = 'none';
+  if (enCambios) modoCambios(false);
+  $('cMarcar').textContent = '📷 Marcar esta vista';
+  verObs();
+}
+// la imagen terminada va al borrador; si escribió algo en la nota y la petición está vacía, esa es la petición
+function guardarImagenPet(){
+  const nota = $('cNota').value.trim();
+  const listo = b => {
+    if (!b) return alert('No se pudo guardar la imagen.');
+    borrador.fotos.push(b);
+    try { const t0 = localStorage.getItem(claveObs) || ''; if (nota && !t0.includes(nota)) localStorage.setItem(claveObs, t0 ? t0 + ' ' + nota : nota); } catch (e) {}
+    salirPet();
+  };
+  (nota ? conNota(nota, 0, true) : cL).toBlob(listo, 'image/jpeg', 0.85);
 }
 const codigoVisor = () => location.pathname.split('/').filter(Boolean).pop() || '';
 function codigoPet(nombre){
@@ -1059,7 +1105,8 @@ function contarVistas(){
 }
 $('bCambios').onclick = () => modoCambios(true);
 window.cambioMueble = () => modoCambios(true, muSel);
-$('cSalir').onclick = () => { if (vistas.length && !confirm('¿Salir sin enviar? Se pierden las vistas marcadas.')) return; vistas.length = 0; modoCambios(false); };
+$('cSalir').onclick = () => { if (enPet) return salirPet();   // (0.30.928)
+  if (vistas.length && !confirm('¿Salir sin enviar? Se pierden las vistas marcadas.')) return; vistas.length = 0; modoCambios(false); };
 $('cMarcar').onclick = () => {
   // la foto: se dibuja y se copia en el mismo momento (sin eso el lienzo de WebGL sale vacío)
   controls.update(); renderer.render(scene, camera);
@@ -1067,6 +1114,10 @@ $('cMarcar').onclick = () => {
 };
 function abrirEditor(){
   cL.width = fotoVista.width; cL.height = fotoVista.height; trazos = []; $('cNota').value = muCambio >= 0 ? nomMueble(muCambio) + ': ' : '';
+  // (0.30.928) para una petición: la nota es opcional (puede escribirla después) y se guarda la imagen
+  if (enPet) { $('cNota').value = ''; $('cNota').placeholder = 'Qué quieres aquí (opcional; también lo puedes escribir después)'; }
+  $('cGuardar').textContent = enPet ? 'Guardar imagen' : 'Guardar esta vista';
+  $('cDescartar').textContent = enPet && petDeCaptura ? 'Tomar otra' : 'Descartar';
   $('cEditor').style.display = 'flex'; pintar();
 }
 function pintar(){
@@ -1080,13 +1131,13 @@ cL.addEventListener('pointermove', e => { if (!trazo) return; trazo.push(enLienz
 cL.addEventListener('pointerup', () => { trazo = null; });
 cL.addEventListener('pointercancel', () => { trazo = null; });
 $('cDeshacer').onclick = () => { trazos.pop(); pintar(); };
-$('cDescartar').onclick = () => { $('cEditor').style.display = 'none'; };
+$('cDescartar').onclick = () => { $('cEditor').style.display = 'none'; if (enPet && !petDeCaptura) salirPet(); };   // (0.30.928) foto del celular: regresa a la tarjeta
 // la nota va escrita abajo de la imagen, para que viaje con ella
-function conNota(nota, n){
+function conNota(nota, n, sinNumero){
   const W = cL.width, f = Math.max(22, Math.round(W / 38)), lineas = [];
   const out = document.createElement('canvas'), o = out.getContext('2d');
   o.font = '600 ' + f + 'px Segoe UI, Roboto, Arial, sans-serif';
-  const texto = 'Cambio ' + n + (nota ? ': ' + nota : '');
+  const texto = sinNumero ? nota : 'Cambio ' + n + (nota ? ': ' + nota : '');   // (0.30.928) en peticiones, solo la nota
   texto.split('\n').forEach(par => { let l = ''; par.split(' ').forEach(p => { const t = l ? l + ' ' + p : p; if (o.measureText(t).width > W - f * 2 && l) { lineas.push(l); l = p; } else l = t; }); lineas.push(l); });
   const alto = Math.round(lineas.length * f * 1.35 + f * 1.2);
   out.width = W; out.height = cL.height + alto;
@@ -1097,6 +1148,7 @@ function conNota(nota, n){
   return out;
 }
 $('cGuardar').onclick = () => {
+  if (enPet) return guardarImagenPet();   // (0.30.928)
   const nota = $('cNota').value.trim();
   if (!nota && !trazos.length) { alert('Dibuja o escribe qué quieres cambiar.'); return; }
   conNota(nota, vistas.length + 1).toBlob(b => { vistas.push({ blob: b, nota }); $('cEditor').style.display = 'none'; contarVistas(); }, 'image/jpeg', 0.85);
