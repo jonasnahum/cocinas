@@ -66,6 +66,7 @@
   #tarjeta .gran b{display:block;font-size:19px;color:#1f2328}
   /* (0.30.894) pedir cambios */
   #cBarra{position:fixed;left:0;right:0;bottom:0;z-index:7;background:rgba(255,255,255,.97);box-shadow:0 -2px 10px rgba(0,0,0,.15);padding:10px 12px;display:none;text-align:center;font-size:14px}
+  #cBarra.arriba{top:0;bottom:auto;box-shadow:0 2px 10px rgba(0,0,0,.15);padding-top:calc(10px + env(safe-area-inset-top))}   /* (0.30.929) */
   #cBarra .fila,#cAbajo .fila{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:8px;align-items:center}
   #cEditor{position:fixed;inset:0;z-index:8;background:#2b2b2b;display:none;flex-direction:column}
   #cLienzoCaja{flex:1;display:flex;align-items:center;justify-content:center;overflow:hidden;min-height:0}
@@ -139,7 +140,7 @@
 <body>
 <canvas id="c"></canvas>
 <div id="barra"><h1><small>EL COCINATOR · TU COCINA EN 3D</small><span id="titulo">Tu cocina</span><span id="avance"></span></h1></div>
-<div id="ayuda">Gira con un dedo · acerca con dos · abajo escoge qué hace un toque · ☰ Más: capas y opciones</div>
+<div id="ayuda">Gira con un dedo · acerca con dos · abajo escoge qué ver y qué hace un toque · ☰ Más: otras opciones</div>
 <div id="tarjeta"><button class="x" onclick="cerrarTarjeta()">✕</button><div id="tTxt"></div></div>
 <!-- (0.30.919) manual de armado de un mueble: paso por paso -->
 <div id="armado" hidden><div id="aTxt"></div><div class="aFila"><button class="b chico" id="aAnt">◀ Anterior</button><button class="b chico" id="aOtra" title="Otra vez">↻</button><button class="b chico ok" id="aSig">Siguiente ▶</button><button class="b chico" id="aSalir">✕ Salir</button></div></div>
@@ -148,6 +149,8 @@
 <div id="botones">
   <!-- (0.30.916) escenas de avance: solo con la capa «Escenas» prendida -->
   <div class="escenas" id="escenas" hidden></div>
+  <!-- (0.30.929) lo principal a la vista desde que abre: muros, escenas, interiores y armado; uno a la vez -->
+  <div class="capas" id="capasVer" hidden></div>
   <div class="dock">
     <!-- (0.30.904) qué hace un toque: abrir puertas, ver la información del mueble, sus medidas o las líneas -->
     <div class="modos" id="modos"><span data-m="abrir" class="on"><i>🚪</i><small>Abrir</small></span><span data-m="info"><i>ℹ️</i><small>Info</small></span><span data-m="medidas"><i>📏</i><small>Medidas</small></span><span data-m="lineas"><i>📐</i><small>Líneas</small></span></div>
@@ -158,11 +161,11 @@
 <div id="mas" hidden>
   <div class="mHead"><b>Más opciones</b><button class="x" id="masX">✕</button></div>
   <!-- (0.30.912) capas que se prenden y se apagan; las que no se subieron no salen -->
-  <div id="capasSec" hidden><div class="mSec">CAPAS · información sobre la cocina</div><div class="capas" id="capas"></div></div>
+  <div id="capasSec" hidden><div class="mSec">MÁS CAPAS · información sobre la cocina</div><div class="capas" id="capas"></div></div>
   <div class="mSec">TU PROYECTO</div>
   <div class="mLista">
-    <!-- (0.30.920) observaciones del dibujante y pantalla limpia para tomar capturas -->
-    <button class="b chico" id="bObs" hidden>📝 Observaciones</button>
+    <!-- (0.30.929) sin observaciones del dibujante (deja notas en el modelo): solo las peticiones del cliente -->
+    <button class="b chico" id="bObs" hidden>✍️ Tus peticiones</button>
     <button class="b chico" id="bLimpio">🧹 Limpiar pantalla (para capturas)</button>
     <!-- (0.30.905) sin «Ver por dentro» ni «Pedir cambios» (Jonas): con «Abrir» se ve por dentro, y los cambios el cliente los manda con capturas -->
     <button class="b chico" id="bDentro" hidden>Ver por dentro</button>
@@ -538,15 +541,23 @@ const CAPAS_VISOR = { muros: ['🧱 Muros', 'Nombre y medidas de cada muro, con 
 const abrirMas = on => { $('mas').hidden = !on; $('bMas').classList.toggle('on', on); if (on) cerrarTarjeta(); };
 const cerrarMas = () => abrirMas(false);
 function contarCapas(){ const n = document.querySelectorAll('#capas span.on').length; $('masN').textContent = n; $('masN').hidden = !n; }
+// (0.30.929) muros, escenas, interiores y armado van a la vista (abajo, arriba de los modos) y solo una a la vez:
+// al escoger una se apaga la otra. Instalaciones y barra siguen en «☰ Más» y se prenden aparte
+const PRINC = ['muros', 'escenas', 'interiores', 'armado'];
 function armarCapas(hay){
-  const caja = $('capas'); let n = 0;
+  const caja = $('capas'), ver = $('capasVer'); let n = 0, nv = 0;
   Object.keys(CAPAS_VISOR).forEach(k => {
     if (!hay[k]) return;
-    const [txt, ay, fn] = CAPAS_VISOR[k], s = document.createElement('span');
-    s.textContent = txt; s.onclick = () => { const on = !s.classList.contains('on'); s.classList.toggle('on', on); fn(on); contarCapas(); cerrarMas(); ayuda(on ? ay : txt.replace(/^\S+\s/, '') + ': apagada'); };
-    caja.appendChild(s); n++;
+    const [txt, ay, fn] = CAPAS_VISOR[k], s = document.createElement('span'), pr = PRINC.includes(k);
+    s.dataset.k = k; s.textContent = txt;
+    s.onclick = () => {
+      const on = !s.classList.contains('on');
+      if (on && pr) ver.querySelectorAll('span.on').forEach(o => { o.classList.remove('on'); CAPAS_VISOR[o.dataset.k][2](false); });
+      s.classList.toggle('on', on); fn(on); contarCapas(); cerrarMas(); ayuda(on ? ay : txt.replace(/^\S+\s/, '') + ': apagada');
+    };
+    (pr ? ver : caja).appendChild(s); pr ? nv++ : n++;
   });
-  $('capasSec').hidden = !n;
+  $('capasSec').hidden = !n; ver.hidden = !nv;
 }
 // (0.30.916) capa «Escenas de avance»: una tira con cada escena (muro cerrado, bajos abiertos, altos abiertos) con la
 // misma cámara que las fotos de avance; al tocarla, la cámara vuela ahí y se abre (o se cierra) lo mismo que en la foto
@@ -848,18 +859,16 @@ function tarjetaMedidas(mi){
 // (0.30.920) observaciones del dibujante: se abren solas al cargar y con su botón
 // (0.30.921) separadas por coma, en lista; y abajo el cliente escribe las suyas y las manda por WhatsApp (la página no
 // tiene servidor: van en un mensaje a la conversación). Lo que escribe se guarda en su celular hasta que lo mande
-const listaObs = t => String(t || '').split(',').map(s => s.trim()).filter(Boolean);
 const claveObs = 'ec_obs_' + location.pathname;
 function verObs(){
-  if (!D.obs && !D.wa) return;
+  // (0.30.929) ya no salen las observaciones del dibujante: solo «Tus peticiones»
+  if (!D.wa) return;
   muSel = -1; resaltar(-1);
-  const L = listaObs(D.obs);
-  let h = '<b>📝 Observaciones</b>';
-  h += L.length ? '<ul class="obs">' + L.map(o => '<li>' + esc(o) + '</li>').join('') + '</ul>' : '<div class="obs">Sin observaciones de El Cocinator en este avance.</div>';
+  let h = '';
   // (0.30.922) «Tus peticiones»: el cliente escribe cada petición, puede señalar el lugar en la cocina y agregar fotos;
   // todo sale en un mensaje para WhatsApp con un código al final que el dibujante pega en SketchUp (Peticiones del
   // cliente). Lo escrito se guarda en su celular hasta que lo manda; las fotos solo mientras la página está abierta
-  if (D.wa) h += '<div class="tuyas"><b>Tus peticiones</b><small> · una por una; puedes señalar el lugar, tomar capturas y dibujar encima, o agregar fotos</small>' +
+  h += '<div class="tuyas" style="border:0;margin:0;padding:0"><b>✍️ Tus peticiones</b><small> · una por una; escríbela y, si quieres, señala el lugar o toma una captura desde cualquier vista (abierta, por dentro, con instalaciones…) y dibuja encima</small>' +
     (pets.length ? '<ol class="pets">' + pets.map((p, i) => '<li>' + (p.l ? '<b>' + esc(p.l) + '</b> ' : '') + esc(p.t) +
       ' <small>' + (p.x ? '📍' : '') + (fotosPet[p.id] && fotosPet[p.id].length ? ' 📷' + fotosPet[p.id].length : '') + '</small>' +
       '<button class="q" data-i="' + i + '" aria-label="Quitar">✕</button></li>').join('') + '</ol>' : '') +
@@ -873,7 +882,6 @@ function verObs(){
     '<button class="b wa" id="oEnviar">📤 Enviar por WhatsApp' + (pets.length ? ' (' + pets.length + ')' : '') + '</button></div>';
   $('tTxt').innerHTML = h;
   $('tarjeta').style.bottom = ($('botones').offsetHeight + 6) + 'px'; $('tarjeta').style.display = 'block';
-  if (!D.wa) return;
   const ta = $('oCli');
   try { ta.value = localStorage.getItem(claveObs) || ''; $('pNom').value = localStorage.getItem('ec_nombre') || ''; } catch (e) {}
   ta.oninput = () => { try { localStorage.setItem(claveObs, ta.value); } catch (e) {} };
@@ -894,7 +902,7 @@ function verObs(){
     const p = pets.splice(+b.dataset.i, 1)[0]; delete fotosPet[p.id]; guardarPets(); pinesPet(); verObs(); });
   $('oEnviar').onclick = enviarPeticiones;
 }
-$('bObs').onclick = () => { cerrarMas(); verObs(); };
+$('bObs').onclick = () => { cerrarMas(); if (enPet) salirPet(); else verObs(); };
 // ---------- (0.30.922) peticiones del cliente ----------
 const clavePet = 'ec_pet_' + location.pathname, MAX_FOTOS = 5;
 let pets = [], fotosPet = {}, marcando = false, petEts = [];
@@ -966,9 +974,12 @@ const miniatura = b => { let u = _min.get(b); if (!u) { u = URL.createObjectURL(
 function capturaPet(){
   if (totalFotos() >= MAX_FOTOS) return ayuda('Máximo ' + MAX_FOTOS + ' imágenes por mensaje');
   enPet = true; petDeCaptura = true;
-  modoCambios(true);   // barra de abajo; un toque abre puertas y cajones
+  // (0.30.929) desde cualquier vista: la barra va arriba y abajo se puede seguir escogiendo muros, escenas, interiores,
+  // armado, instalaciones (☰ Más) y qué hace un toque (abrir puertas y cajones, medidas, líneas…)
+  cerrarTarjeta(); cerrarMas(); pasoEnvio(0);
+  $('cBarra').classList.add('arriba'); $('cBarra').style.display = 'block';
   $('cEnviar').style.display = 'none'; $('cMarcar').textContent = '📷 Tomar captura';
-  $('cTxt').innerHTML = 'Acomoda la vista (gira, acerca, abre puertas y cajones) y pica <b>Tomar captura</b>.';
+  $('cTxt').innerHTML = 'Deja la cocina como la quieres ver: gira, acerca, abre puertas y cajones, escoge abajo una escena, interiores o el armado (o en ☰ Más las instalaciones) y pica <b>Tomar captura</b>.';
 }
 function editarImagenPet(blob, deCaptura){
   enPet = true; petDeCaptura = deCaptura;
@@ -977,7 +988,7 @@ function editarImagenPet(blob, deCaptura){
 }
 function salirPet(){
   enPet = false; petDeCaptura = false;
-  $('cEditor').style.display = 'none';
+  $('cEditor').style.display = 'none'; $('cBarra').classList.remove('arriba'); $('cBarra').style.display = 'none';   // (0.30.929)
   if (enCambios) modoCambios(false);
   $('cMarcar').textContent = '📷 Marcar esta vista';
   verObs();
@@ -1110,8 +1121,29 @@ $('cSalir').onclick = () => { if (enPet) return salirPet();   // (0.30.928)
 $('cMarcar').onclick = () => {
   // la foto: se dibuja y se copia en el mismo momento (sin eso el lienzo de WebGL sale vacío)
   controls.update(); renderer.render(scene, camera);
-  fotoVista = new Image(); fotoVista.onload = () => abrirEditor(); fotoVista.src = renderer.domElement.toDataURL('image/jpeg', 0.9);
+  fotoVista = new Image(); fotoVista.onload = () => abrirEditor(); fotoVista.src = conLetreros().toDataURL('image/jpeg', 0.9);
 };
+// (0.30.929) los letreros (.et) son de la página, no del 3D: se dibujan encima de la imagen en el mismo lugar
+function conLetreros(){
+  const src = renderer.domElement, out = document.createElement('canvas'), o = out.getContext('2d');
+  out.width = src.width; out.height = src.height; o.drawImage(src, 0, 0);
+  const k = src.width / src.clientWidth, r0 = src.getBoundingClientRect();
+  document.querySelectorAll('.et').forEach(el => {
+    if (el.style.display === 'none') return;
+    const r = el.getBoundingClientRect();
+    if (!r.width || r.right < r0.left || r.left > r0.right || r.bottom < r0.top || r.top > r0.bottom) return;
+    const cs = getComputedStyle(el), x = (r.left - r0.left) * k, y = (r.top - r0.top) * k, w = r.width * k, h = r.height * k;
+    const fs = parseFloat(cs.fontSize) * k, bw = (parseFloat(cs.borderTopWidth) || 0) * k, rad = Math.min((parseFloat(cs.borderTopLeftRadius) || 0) * k, h / 2);
+    o.beginPath(); o.roundRect ? o.roundRect(x, y, w, h, rad) : o.rect(x, y, w, h);
+    o.fillStyle = cs.backgroundColor; o.fill();
+    if (bw) { o.lineWidth = bw; o.strokeStyle = cs.borderTopColor; o.stroke(); }
+    o.fillStyle = cs.color; o.font = cs.fontWeight + ' ' + fs + 'px ' + cs.fontFamily; o.textBaseline = 'middle';
+    const lin = el.innerText.split('\n').filter(Boolean), lh = h / Math.max(1, lin.length), cen = cs.textAlign === 'center';
+    o.textAlign = cen ? 'center' : 'left';
+    lin.forEach((t, i) => o.fillText(t, cen ? x + w / 2 : x + (parseFloat(cs.paddingLeft) || 0) * k + bw, y + lh * (i + 0.5), w));
+  });
+  return out;
+}
 function abrirEditor(){
   cL.width = fotoVista.width; cL.height = fotoVista.height; trazos = []; $('cNota').value = muCambio >= 0 ? nomMueble(muCambio) + ': ' : '';
   // (0.30.928) para una petición: la nota es opcional (puede escribirla después) y se guarda la imagen
@@ -1206,11 +1238,10 @@ Promise.all([pedirA('modelo.json', 'json'), pedirA('modelo.bin', 'arrayBuffer')]
   armar(); encuadrar(); etiquetasMedidas(); lineasAlzado();
   armarCapas({ muros: capaMuros(), instalaciones: instalaciones(), escenas: capaEscenas(), interiores: capaInteriores(), barra: capaBarra(), armado: capaArmado() });   // (0.30.912)
   if (!frentes.length) $('bDentro').style.display = 'none';
-  $('carga').style.display = 'none'; ayuda('Gira con un dedo · acerca con dos · abajo escoge qué hace un toque · ☰ Más: capas y opciones', 6000);
-  if (D.obs || D.wa) $('bObs').hidden = false;   // (0.30.921) también para que el cliente mande las suyas
-  if (!D.obs && D.wa) $('bObs').textContent = '✍️ Tus peticiones';   // (0.30.922)
+  $('carga').style.display = 'none'; ayuda('Gira con un dedo · acerca con dos · abajo escoge qué ver y qué hace un toque · ☰ Más: otras opciones', 6000);
+  if (D.wa) $('bObs').hidden = false;   // (0.30.929) solo las peticiones del cliente
   if (D.wa) pinesPet();   // (0.30.922) lo que el cliente ya había señalado
-  if (D.obs) setTimeout(verObs, 400);   // (0.30.920)
+  // (0.30.929) al abrir no sale ninguna ventana: lo primero es ver la cocina
   requestAnimationFrame(ciclo);
 }).catch(e => { $('cargaTxt').textContent = 'No se pudo cargar tu cocina (' + e.message + '). Revisa tu internet y vuelve a abrir el link.'; document.querySelector('#carga .r').style.display = 'none'; $('cargaEspera').style.display = 'none'; });
 </script>
